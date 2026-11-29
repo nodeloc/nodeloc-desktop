@@ -309,7 +309,6 @@ export function NewTopicDialog({ options }: { options: NewTopicOptions }): React
               {!profileTopic && user?.can_create_trade && <button type="button" aria-pressed={!!trade} onClick={() => chooseType('trade')}>{t('discover.trade')}</button>}
             </div>
           </div>
-          {trade && <TradeFields value={trade} onChange={value => updateTopic(() => ({trade: value}))} />}
           <div className={styles.field}>
             <label className={styles.label} htmlFor="composer-title">
               {t('composer.topic.titleLabel')}
@@ -356,6 +355,7 @@ export function NewTopicDialog({ options }: { options: NewTopicOptions }): React
           </div>
           {poll && <TopicPollPanel value={poll} onChange={next => updateTopic(() => ({ poll: next }))}
             error={attempted && pollProblem ? t(pollProblem, { count: 20 }) : null} />}
+          {trade && <TradeFields value={trade} onChange={value => updateTopic(() => ({ trade: value }))} />}
           <div id="topic-extras">
             <TopicExtras
               showAddButtons={false}

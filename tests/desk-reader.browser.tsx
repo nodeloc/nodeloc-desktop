@@ -17,7 +17,7 @@ import { NodeModPage } from '../src/renderer/src/features/node-mod/NodeModPage'
 import { ProfileHeader } from '../src/renderer/src/features/profile/ProfileHeader'
 import { ProfileTabs } from '../src/renderer/src/features/profile/ProfileTabs'
 import profileMessages from '../src/renderer/src/features/profile/i18n'
-import { AUTH_STATE_KEY } from '../src/renderer/src/features/account/use-session'
+import { AUTH_STATE_KEY, CURRENT_USER_KEY } from '../src/renderer/src/features/account/use-session'
 import type { ProfileUser } from '../src/renderer/src/features/profile/types'
 import '../src/renderer/src/styles/tokens.css'
 import '../src/renderer/src/styles/base.css'
@@ -35,6 +35,7 @@ export async function runTests(): Promise<string[]> {
   const requests: string[] = []
   const published: { raw?: string; node?: string; title?: string }[] = []
   const envelopes: unknown[] = []
+  let postedTrade: { kind: string; unit_price_cents: number } | undefined
   let savedDraft: { data: Record<string, unknown>; revision: number } | null = null
   const user: ProfileUser = { id: 5, username: 'kat', name: 'Kat', title: null, role: 'user', tier_name: 'Gold', bio_html: '<p>Testing</p>', created_at: '2023-11-01T00:00:00Z', avatar_url: null, cover_url: null, follower_count: 18, following_count: 2, viewer_following: false, viewer_blocked: false, can_message: true, show_upvotes: true, owned_nodes: [] }
   const item = { id: 22, target_type: 'post', target_username: 'kat', topic_id: 99, topic_title: 'Review this reply', post_number: 8, status: 'pending', kind: 'pending_post', post_html: '<p>Evidence</p>', reports: [], created_at: '2026-11-12T00:00:00Z' }
@@ -70,6 +71,10 @@ export async function runTests(): Promise<string[]> {
     }
     if (req.method === 'POST' && req.path === '/api/v1/topics/101/red-envelope') {
       envelopes.push(req.json)
+      return { ok: true, data: {} }
+    }
+    if (req.method === 'POST' && req.path === '/api/v1/posts/201/trade') {
+      postedTrade = req.json as typeof postedTrade
       return { ok: true, data: {} }
     }
     if (req.path.endsWith('/drafts/topic_99') || req.path.endsWith('/drafts/topic%3A99')) return { ok: true, data: { draft: null } }
@@ -358,6 +363,32 @@ export async function runTests(): Promise<string[]> {
     check('Publishing the restored envelope sends its values and omits every inactive poll option',
       published[2].raw === 'Energy for the next six readers.' && !JSON.stringify(published[2]).includes('Unsent choice') &&
       JSON.stringify(envelopes[0]) === '{"total":360,"count":6}')
+    root.render(null)
+    await until(() => !document.querySelector('[data-topic-compose]'))
+    client.setQueryData(AUTH_STATE_KEY, { status: 'signedIn', username: 'kat' })
+    client.setQueryData([...CURRENT_USER_KEY, 'kat'], user)
+    client.setQueryData(['account-permissions', 'kat'], { permissions: ['trades.create'], limits: {} })
+    openTopic()
+    await until(() => composerButton('discover.trade'))
+    composerButton('discover.trade').click()
+    const tradePrice = () => document.querySelector<HTMLInputElement>('[data-topic-compose] input[step=".01"]')
+    await until(tradePrice)
+    const price = tradePrice()!
+    const publish = composerButton('composer.topic.publish')
+    check('Trade details follow the body editor and precede Publish',
+      (note().compareDocumentPosition(price) & Node.DOCUMENT_POSITION_FOLLOWING) &&
+      (price.compareDocumentPosition(publish) & Node.DOCUMENT_POSITION_FOLLOWING))
+    input(document.querySelector<HTMLInputElement>('#composer-title')!, 'Selling a keyboard')
+    input(note(), 'A mechanical keyboard in good condition.')
+    publish.click()
+    await until(() => document.body.textContent?.includes('deskAccount.invalidTrade'))
+    check('A sell listing without a price cannot publish', published.length === 3)
+    input(price, '42.50')
+    publish.click()
+    await until(() => postedTrade)
+    check('Publishing a trade sends the body and the entered asking price',
+      published[3].raw === 'A mechanical keyboard in good condition.' && postedTrade?.kind === 'sell' && postedTrade.unit_price_cents === 4250)
+    client.setQueryData(AUTH_STATE_KEY, { status: 'signedOut' })
     const op = { id: 19, topic_id: 99, post_number: 1, username: 'kat', user_id: 5, version: 1, created_at: '2026-11-24', cooked: '<p>Live thread content</p>', actions_summary: [] } as unknown as Post
     const topic = { id: 99, title: 'Desktop thread', views: 100, posts_count: 2, details: { can_create_post: true }, tags: ['science'] } as unknown as TopicView
     root.render(<QueryClientProvider client={client}><MemoryRouter><ReaderFrame op={op} topic={topic}><TopicHeader op={op} topic={topic} /></ReaderFrame></MemoryRouter></QueryClientProvider>)
