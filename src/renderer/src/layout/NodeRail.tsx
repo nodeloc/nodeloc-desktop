@@ -1,81 +1,69 @@
-import { Compass, House, LayoutGrid, MessagesSquare, Palette } from 'lucide-react'
-import { useQuery } from '@tanstack/react-query'
-import type { ReactNode } from 'react'
+import { Compass, Home, MessagesSquare, Plus } from 'lucide-react'
+import { useEffect, useMemo, useState, type DragEvent, type ReactNode } from 'react'
 import { useTranslation } from 'react-i18next'
-import { NavLink, useLocation } from 'react-router'
-import { apiRequest } from '../api/client'
-import { useFeatures } from '../api/site'
-import type { NodeSummary, NodesResponse } from '../api/types'
+import { NavLink, useLocation, useNavigate } from 'react-router'
+import { CreateNodeButton } from '../features/nodes/CreateNodeDialog'
+import { useCategoryIndex } from '../api/site'
+import type { NavigationNode } from '../features/social/member-nodes'
 import { NodeIcon } from '../components/NodeIcon'
 import { SkeletonCircle, SkeletonGroup } from '../components/Skeleton'
-import { useIsSignedIn } from '../features/account/use-session'
+import { useAuthState } from '../features/account/use-session'
 import { useChatUnreadTotals } from '../features/chat/use-channels'
-import { useJoinedNodes } from '../features/social/use-joined-nodes'
+import { isComposing, isModalOpen, isTextField } from '../features/shortcuts/keyboard'
+import { useFrequentNodes } from '../features/social/use-personal-nav'
 import { cx } from '../lib/cx'
 import { paths } from '../lib/routes'
 import styles from './NodeRail.module.css'
 
-const RAIL_NODE_COUNT = 12
-
-/**
- * Leftmost column, Discord-server style. Signed-in users see the nodes they
- * joined; guests, and members who haven't joined any yet, see recommended nodes.
- */
 export function NodeRail(): React.JSX.Element {
   const { t } = useTranslation()
-  const signedIn = useIsSignedIn()
-  const features = useFeatures()
-  const joined = useJoinedNodes()
-  const joinedNodes = signedIn ? (joined.data?.communities ?? []) : []
-  const joinedLoading = signedIn && joined.isPending
-  // A failed joined list falls back to recommendations rather than an empty rail.
-  const showRecommended = !signedIn || (!joinedLoading && joinedNodes.length === 0)
-
-  const recommended = useQuery({
-    queryKey: ['nodes', 'overview'],
-    queryFn: () => apiRequest<NodesResponse>({ path: '/nodes.json' }),
-    staleTime: 10 * 60_000,
-    enabled: showRecommended
-  })
-  const recommendedNodes = showRecommended ? (recommended.data?.recommended.slice(0, RAIL_NODE_COUNT) ?? []) : []
+  const auth = useAuthState()
+  const signedIn = auth.status === 'signedIn'
+  const frequent = useFrequentNodes()
 
   return (
     <nav className={styles.rail} aria-label={t('nav.nodes')}>
-      <RailLink to={paths.home()} label={t('nav.home')} matchPrefixes={['/feed', '/tag', '/f']}>
-        <House />
+      <RailLink
+        to={paths.home()}
+        label={t('nav.home')}
+        matchPrefixes={[
+          '/feed',
+          '/tag',
+          '/feeds',
+          '/history',
+          '/drafts',
+          '/rank',
+          '/tags',
+          '/following',
+          '/games',
+          '/invites',
+          '/trades',
+          '/points',
+          '/achievements'
+        ]}
+      >
+        <Home aria-hidden="true" />
       </RailLink>
-      {signedIn && <ChatRailLink />}
       <div className={styles.divider} />
-      <div className={styles.nodes}>
-        {joinedLoading && (
-          <SkeletonGroup className={styles.skeleton}>
-            {[0, 1, 2].map((index) => (
-              <SkeletonCircle key={index} size={46} />
-            ))}
-          </SkeletonGroup>
-        )}
-        {joinedNodes.map((node) => (
-          <RailNode key={node.id} node={node} />
-        ))}
-        {signedIn && recommendedNodes.length > 0 && <span className={styles.label}>{t('social.recommended')}</span>}
-        {recommendedNodes.map((node) => (
-          <RailNode key={node.id} node={node} />
-        ))}
-      </div>
-      <div className={styles.divider} />
+      {signedIn && !!auth.username && (frequent.isPending || (frequent.isSuccess && frequent.data.length > 0)) && <>
+        <div className={styles.nodes} role="group" aria-label={t('social.frequentNodes')}>
+          {frequent.isPending ? (
+            <SkeletonGroup className={styles.skeleton}>
+              {[0, 1, 2].map(index => <SkeletonCircle key={index} size={48} />)}
+            </SkeletonGroup>
+          ) : <RailNodeList key={auth.username} nodes={frequent.data} account={auth.username} />}
+        </div>
+        <div className={styles.divider} />
+      </>}
+      <CreateNodeButton className={styles.item}>
+        <span className={styles.icon}>
+          <Plus />
+        </span>
+      </CreateNodeButton>
       <RailLink to={paths.nodes()} label={t('nav.browseNodes')}>
         <Compass />
       </RailLink>
-      {features?.apps !== false && (
-        <RailLink to={paths.apps()} label={t('apps.title')} matchPrefixes={['/apps']}>
-          <LayoutGrid />
-        </RailLink>
-      )}
-      {import.meta.env.DEV && (
-        <RailLink to={paths.gallery()} label={t('nav.gallery')}>
-          <Palette />
-        </RailLink>
-      )}
+      {signedIn && <ChatRailLink />}
     </nav>
   )
 }
@@ -96,23 +84,110 @@ function ChatRailLink(): React.JSX.Element {
   )
 }
 
-function RailNode({ node }: { node: NodeSummary }): React.JSX.Element {
+const railNodeType = 'application/x-nodeloc-node'
+
+function RailNodeList({ nodes, account }: { nodes: NavigationNode[]; account: string }): React.JSX.Element {
+  const { t } = useTranslation()
+  const directory = useCategoryIndex()
+  const { pathname } = useLocation()
+  const navigate = useNavigate()
+  const storageKey = 'layout.frequentNodeOrder.' + account
+  const [order, setOrder] = useState<string[]>(() => {
+    try {
+      const stored: unknown = JSON.parse(localStorage.getItem(storageKey) ?? '[]')
+      return Array.isArray(stored) ? stored.filter((value): value is string => typeof value === 'string') : []
+    } catch {
+      return []
+    }
+  })
+  const ordered = useMemo(() => {
+    const ranks = new Map(order.map((slug, i) => [slug, i]))
+    return [...nodes].sort((a, b) => (ranks.get(a.slug) ?? Infinity) - (ranks.get(b.slug) ?? Infinity))
+  }, [nodes, order])
+
+  useEffect(() => {
+    const switchNode = (event: KeyboardEvent): void => {
+      if (
+        !event.altKey ||
+        event.shiftKey ||
+        event.ctrlKey ||
+        event.metaKey ||
+        event.defaultPrevented ||
+        !['ArrowUp', 'ArrowDown'].includes(event.key) ||
+        isTextField(event.target) ||
+        isComposing(event) ||
+        isModalOpen() ||
+        document.querySelector('[data-quick-switcher]') ||
+        !ordered.length
+      )
+        return
+      event.preventDefault()
+      const current = ordered.findIndex(
+        (node) => pathname === paths.node(node.slug) || pathname.startsWith(paths.node(node.slug) + '/')
+      )
+      const step = event.key === 'ArrowUp' ? -1 : 1
+      const index =
+        current < 0 ? (step > 0 ? 0 : ordered.length - 1) : (current + step + ordered.length) % ordered.length
+      navigate(paths.node(ordered[index].slug))
+    }
+    window.addEventListener('keydown', switchNode)
+    return () => window.removeEventListener('keydown', switchNode)
+  }, [ordered, pathname, navigate])
+
+  const reorder = (moving: string, target: string): void => {
+    if (moving === target || !ordered.some(node => node.slug === moving)) return
+    const slugs = ordered.map((node) => node.slug)
+    const targetIndex = slugs.indexOf(target)
+    const next = slugs.filter((slug) => slug !== moving)
+    next.splice(targetIndex, 0, moving)
+    setOrder(next)
+    localStorage.setItem(storageKey, JSON.stringify(next))
+  }
+  const drop = (event: DragEvent, target: string): void => {
+    event.preventDefault()
+    reorder(event.dataTransfer.getData(railNodeType), target)
+  }
   return (
-    <RailLink to={paths.node(node.slug)} label={node.name} end={false} plain>
-      <NodeIcon
-        name={node.name}
-        color={node.color}
-        logo={node.uploaded_logo}
-        logoDark={node.uploaded_logo_dark}
-        size={46}
-        shape="circle"
-        className={styles.nodeIcon}
-      />
-    </RailLink>
+    <>
+      {ordered.map((node, index) => (
+        <div
+          key={node.slug}
+          className={styles.railNode}
+          draggable
+          onKeyDown={event => {
+            if (!event.altKey || !event.shiftKey || event.ctrlKey || event.metaKey ||
+              (event.key !== 'ArrowUp' && event.key !== 'ArrowDown')) return
+            event.preventDefault()
+            const target = ordered[index + (event.key === 'ArrowUp' ? -1 : 1)]
+            const link = event.currentTarget.querySelector('a')
+            if (target) {
+              reorder(node.slug, target.slug)
+              requestAnimationFrame(() => link?.focus({ preventScroll: true }))
+            }
+          }}
+          onDragStart={(event) => {
+            event.dataTransfer.setData(railNodeType, node.slug)
+            event.dataTransfer.effectAllowed = 'move'
+          }}
+          onDragOver={(event) => {
+            if (event.dataTransfer.types.includes(railNodeType)) event.preventDefault()
+          }}
+          onDrop={(event) => drop(event, node.slug)}
+        >
+          <RailLink to={paths.node(node.slug)} label={node.name} end={false} plain reorderHint={t('nav.reorderNode')}>
+            <NodeIcon name={node.name} color={node.color.replace(/^#/, '')}
+              logo={directory?.bySlug.get(node.slug)?.uploaded_logo}
+              logoDark={directory?.bySlug.get(node.slug)?.uploaded_logo_dark}
+              size={48} shape="circle" className={styles.nodeIcon} />
+          </RailLink>
+        </div>
+      ))}
+    </>
   )
 }
 
 interface RailLinkProps {
+  reorderHint?: string
   to: string
   label: string
   children: ReactNode
@@ -125,14 +200,23 @@ interface RailLinkProps {
   badge?: ReactNode
 }
 
-function RailLink({ to, label, children, end = true, plain = false, matchPrefixes = [], badge }: RailLinkProps): React.JSX.Element {
+function RailLink({
+  to,
+  label,
+  children,
+  end = true,
+  plain = false,
+  matchPrefixes = [],
+  badge, reorderHint
+}: RailLinkProps): React.JSX.Element {
   const { pathname } = useLocation()
   const prefixActive = matchPrefixes.some((prefix) => pathname === prefix || pathname.startsWith(`${prefix}/`))
   return (
     <NavLink
       to={to}
       end={end}
-      title={label}
+      title={reorderHint ? label + ' · ' + reorderHint : label}
+      aria-keyshortcuts={reorderHint ? 'Alt+Shift+ArrowUp Alt+Shift+ArrowDown' : undefined}
       aria-label={label}
       className={({ isActive }) => cx(styles.item, (isActive || prefixActive) && styles.active, plain && styles.plain)}
     >

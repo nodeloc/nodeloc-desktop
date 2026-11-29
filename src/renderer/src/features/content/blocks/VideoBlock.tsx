@@ -3,33 +3,26 @@ import { useQuery } from '@tanstack/react-query'
 import { useEffect, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { apiRequest } from '../../../api/client'
-import type { AnyVideo } from '../../../api/types'
 import { Spinner } from '../../../components/Spinner'
 import { absoluteUrl } from '../../../lib/discourse'
 import styles from './VideoBlock.module.css'
 
-/** Upload URLs carry the file's sha1, which discourse-anyvideo uses as the lookup key. */
-const SHA1_PATTERN = /\/original\/\dX\/(?:[^/]+\/)*([0-9a-f]{40})\.[^./?#]+(?:[?#]|$)/i
-
-/**
- * A post video. Shows the poster until played, then asks discourse-anyvideo
- * for the HLS stream; while the stream is still being transcoded it plays
- * the original upload, as the web player does.
- */
-export function VideoBlock({ src, poster }: { src: string; poster?: string }): React.JSX.Element {
+interface VideoInfo { status: string; hls_url?: string; poster_url?: string }
+export function VideoBlock({ src, videoId, poster }: { src?: string; videoId?: string; poster?: string }): React.JSX.Element {
   const { t } = useTranslation()
   const [active, setActive] = useState(false)
-  const sha1 = src.match(SHA1_PATTERN)?.[1]
+  const sha1 = videoId && /^[0-9a-f]{40}$/i.test(videoId) ? videoId : undefined
 
   const info = useQuery({
-    queryKey: ['anyvideo', sha1],
-    queryFn: () => apiRequest<AnyVideo>({ path: `/anyvideo/videos/by_sha1/${sha1}.json`, priority: 'user' }),
-    enabled: active && Boolean(sha1),
+    queryKey: ['video', sha1],
+    queryFn: async () => (await apiRequest<{ video: VideoInfo }>({ path: '/api/v1/videos/' + sha1, priority: 'user' })).video,
+    enabled: Boolean(sha1),
+    refetchInterval: q => active && ['processing', 'pending'].includes(q.state.data?.status ?? '') ? 5000 : false,
     staleTime: 5 * 60_000,
     retry: false
   })
 
-  const posterUrl = info.data?.thumbnail_url ? absoluteUrl(info.data.thumbnail_url) : poster ? absoluteUrl(poster) : undefined
+  const posterUrl = info.data?.poster_url ? absoluteUrl(info.data.poster_url) : poster ? absoluteUrl(poster) : undefined
 
   if (!active) {
     return (
@@ -58,11 +51,12 @@ export function VideoBlock({ src, poster }: { src: string; poster?: string }): R
 
   const video = info.data
   const hls = video?.status === 'ready' && video.hls_url ? absoluteUrl(video.hls_url) : undefined
-  const direct = video?.source_url ? absoluteUrl(video.source_url) : src
+  const direct = hls ?? src
+  if (!direct) return <p className={styles.note}>{t(info.isError || video?.status === 'failed' ? 'content.videoFailed' : 'content.videoProcessing')}</p>
 
   return (
     <div className={styles.wrapper}>
-      <Player src={hls ?? direct} isHls={Boolean(hls)} poster={posterUrl} />
+      <Player src={direct} isHls={Boolean(hls)} poster={posterUrl} />
       {video && video.status !== 'ready' && video.status !== 'failed' && (
         <p className={styles.note}>{t('content.videoProcessing')}</p>
       )}

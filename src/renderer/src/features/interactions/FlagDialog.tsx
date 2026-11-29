@@ -12,7 +12,7 @@ import { showToast } from '../../components/toast-store'
 import { cx } from '../../lib/cx'
 import styles from './PostDialogs.module.css'
 
-export type FlagTarget = { kind: 'post'; post: Post } | { kind: 'topic'; topicId: number }
+export type FlagTarget = { kind: 'post'; post: Post } | { kind: 'topic'; topicId: number; postId: number }
 
 interface FlagOption {
   type: PostActionType
@@ -37,8 +37,8 @@ export function flagOptions(site: SiteResponse | undefined, target: FlagTarget):
     .filter((type) => type.is_flag && type.enabled !== false && (!type.applies_to || type.applies_to.includes('Post')))
     .flatMap((type) => {
       const summary = summaries.find((entry) => entry.id === type.id)
-      if (!summary?.can_act && !summary?.acted) return []
-      return [{ type, acted: Boolean(summary.acted) }]
+      if (summary && !summary.can_act && !summary.acted) return []
+      return [{ type, acted: Boolean(summary?.acted) }]
     })
 }
 
@@ -48,7 +48,7 @@ function plainText(html: string, username?: string): string {
   return username ? text.replace(/\{\{username\}\}|%\{username\}/g, username) : text
 }
 
-/** `POST /post_actions` with `id`, `post_action_type_id`, `message`, and `flag_topic` for topics. */
+/** Reports a post with the selected reason key and a note. */
 export function FlagDialog({ target, open, onClose }: { target: FlagTarget; open: boolean; onClose: () => void }): React.JSX.Element {
   const { t } = useTranslation()
   const errorMessage = useErrorMessage()
@@ -72,13 +72,8 @@ export function FlagDialog({ target, open, onClose }: { target: FlagTarget; open
     setBusy(true)
     setError(null)
     try {
-      const form: Array<[string, string | number]> = [
-        ['id', target.kind === 'post' ? target.post.id : target.topicId],
-        ['post_action_type_id', selected.id]
-      ]
-      if (message.trim()) form.push(['message', message.trim()])
-      if (target.kind === 'topic') form.push(['flag_topic', 'true'])
-      await apiRequest({ method: 'POST', path: '/post_actions.json', form, priority: 'user' })
+      const postId = target.kind === 'post' ? target.post.id : target.postId
+      await apiRequest({ method: 'POST', path: `/api/v1/posts/${postId}/reports`, json: { reason: selected.name_key, note: message.trim() }, priority: 'user' })
       showToast(t('interactions.flag.success'), 'success')
       void queryClient.invalidateQueries({ queryKey: ['topic', topicId] })
       onClose()
@@ -124,7 +119,7 @@ export function FlagDialog({ target, open, onClose }: { target: FlagTarget; open
           </div>
         )}
 
-        {needsMessage && (
+        {selected && (
           <label className={styles.field}>
             <span>{t('interactions.flag.message')}</span>
             <textarea

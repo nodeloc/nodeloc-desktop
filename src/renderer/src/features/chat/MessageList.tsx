@@ -1,5 +1,5 @@
 import { ArrowDown } from 'lucide-react'
-import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import { useTranslation } from 'react-i18next'
 import { Virtuoso, type VirtuosoHandle } from 'react-virtuoso'
 import { Button } from '../../components/Button'
@@ -53,8 +53,10 @@ export function MessageList({
   onAtBottomChange
 }: MessageListProps): React.JSX.Element {
   const { t } = useTranslation()
-  const userId = useCurrentUser()?.id
+  const username = useCurrentUser()?.username
   const virtuoso = useRef<VirtuosoHandle>(null)
+  const viewport = useRef<HTMLElement | null>(null)
+  const setViewport = useCallback((element: HTMLElement | Window | null) => { viewport.current = element instanceof HTMLElement ? element : null }, [])
   const [atBottom, setAtBottom] = useState(true)
   const { messages, generation } = timeline
 
@@ -82,35 +84,50 @@ export function MessageList({
     const first =
       unreadAfterId === undefined
         ? undefined
-        : messages.find((message) => !message.staged_id && message.id > unreadAfterId && message.user.id !== userId)
+        : messages.find((message) => !message.staged_id && message.id > unreadAfterId && !message.from_me && message.user.username !== username)
     divider.current = { decided: true, id: first?.id }
   }
   const dividerId = divider.current.id
 
   const initialIndex = useMemo(() => {
-    const target = highlightId ?? dividerId
+    const target = timeline.scrollToLatest > 0 ? undefined : highlightId ?? dividerId
     const index = target === undefined ? -1 : messages.findIndex((message) => message.id === target)
-    if (index === -1) return { index: 'LAST' as const, align: 'end' as const }
+    if (index === -1) return 0
     return { index, align: highlightId !== undefined ? ('center' as const) : ('start' as const) }
     // Only read when the scroller mounts (and remounts per generation).
   }, [generation])
 
-  const scrollToEnd = (behavior: 'auto' | 'smooth'): void => {
-    virtuoso.current?.scrollToIndex({ index: 'LAST', align: 'end', behavior })
+  // A late image can be taller than the viewport. Keep the requested bottom pinned
+  // through Virtuoso's subsequent measurements, until the reader scrolls away.
+  const pinned = useRef(!highlightId && !dividerId)
+  const frame = useRef(0)
+  const settleBottom = useCallback(() => {
+    cancelAnimationFrame(frame.current)
+    if (pinned.current) frame.current = requestAnimationFrame(() => {
+      const element = viewport.current
+      if (pinned.current && element) element.scrollTop = element.scrollHeight
+    })
+  }, [])
+  useEffect(() => () => cancelAnimationFrame(frame.current), [])
+  const scrollToEnd = () => {
+    pinned.current = true
+    virtuoso.current?.scrollToIndex({ index: 'LAST', align: 'end', behavior: 'auto' })
+    settleBottom()
   }
 
   const scrollRequest = useRef(timeline.scrollToLatest)
-  useEffect(() => {
+  useLayoutEffect(() => {
     if (timeline.scrollToLatest === scrollRequest.current) return
     scrollRequest.current = timeline.scrollToLatest
-    scrollToEnd('smooth')
-  }, [timeline.scrollToLatest])
+    pinned.current = true
+    settleBottom()
+  }, [timeline.scrollToLatest, settleBottom])
 
   // Your own message always brings you to the bottom.
   const pendingCount = timeline.pending.length
   const previousPending = useRef(pendingCount)
   useEffect(() => {
-    if (pendingCount > previousPending.current) scrollToEnd('auto')
+    if (pendingCount > previousPending.current) scrollToEnd()
     previousPending.current = pendingCount
   }, [pendingCount])
 
@@ -122,7 +139,7 @@ export function MessageList({
   useEffect(() => {
     if (atBottom) seenId.current = newestId
   }, [atBottom, newestId])
-  const unseen = atBottom ? 0 : messages.filter((message) => !message.staged_id && message.id > seenId.current && message.user.id !== userId).length
+  const unseen = atBottom ? 0 : messages.filter((message) => !message.staged_id && message.id > seenId.current && !message.from_me && message.user.username !== username).length
 
   const header = (
     <div className={styles.header}>
@@ -140,10 +157,12 @@ export function MessageList({
   const footer = <div className={styles.footer}>{timeline.loadingFuture && <Spinner size={22} />}</div>
 
   return (
-    <div className={styles.wrap}>
+    <div className={styles.wrap} onWheelCapture={() => { pinned.current = false }}
+      onPointerDownCapture={() => { pinned.current = false }} onKeyDownCapture={() => { pinned.current = false }}>
       <Virtuoso
         key={generation}
         ref={virtuoso}
+        scrollerRef={setViewport}
         className={styles.scroller}
         data={rows}
         context={{ header, footer }}
@@ -151,8 +170,9 @@ export function MessageList({
         firstItemIndex={firstItemIndex}
         initialTopMostItemIndex={initialIndex}
         alignToBottom
-        followOutput={(isAtBottom) => (isAtBottom ? 'smooth' : false)}
-        atBottomThreshold={96}
+        followOutput={isAtBottom => isAtBottom || pinned.current ? 'auto' : false}
+        totalListHeightChanged={settleBottom}
+        atBottomThreshold={4}
         atBottomStateChange={(value) => {
           setAtBottom(value)
           onAtBottomChange(value)
@@ -176,8 +196,9 @@ export function MessageList({
       {(!atBottom || timeline.canLoadFuture) && (
         <button
           type="button"
+          data-chat-jump-latest
           className={cx(styles.pill, unseen > 0 && styles.pillNew)}
-          onClick={() => (timeline.canLoadFuture ? timeline.jumpToLatest() : scrollToEnd('smooth'))}
+          onClick={timeline.jumpToLatest}
         >
           <ArrowDown strokeWidth={2.5} />
           {unseen > 0 ? t('chat.channel.newMessages') : t('chat.channel.jumpToLatest')}

@@ -1,5 +1,5 @@
 import { MessagesSquare, Users } from 'lucide-react'
-import { useMemo, type KeyboardEvent, type MouseEvent, type ReactNode } from 'react'
+import { useMemo, type CSSProperties, type KeyboardEvent, type MouseEvent, type ReactNode } from 'react'
 import { useTranslation } from 'react-i18next'
 import { Link, useNavigate } from 'react-router'
 import type { NodeSummary } from '../../api/types'
@@ -14,7 +14,7 @@ import styles from './NodeCard.module.css'
 import { htmlToText } from './node-text'
 
 /** A node in the browse grids. The whole card opens the node. */
-export function NodeCard({ node }: { node: NodeSummary }): React.JSX.Element {
+export function NodeCard({ node, group }: { node: NodeSummary; group?: string }): React.JSX.Element {
   const { t, i18n } = useTranslation()
   const navigate = useNavigate()
   const description = useMemo(() => htmlToText(node.description), [node.description])
@@ -33,25 +33,33 @@ export function NodeCard({ node }: { node: NodeSummary }): React.JSX.Element {
   }
 
   return (
-    <article className={styles.card} tabIndex={0} onClick={onClick} onKeyDown={onKeyDown} aria-label={node.name}>
+    <article
+      className={styles.card}
+      style={{ '--node-color': '#' + node.color } as CSSProperties}
+      tabIndex={0}
+      onClick={onClick}
+      onKeyDown={onKeyDown}
+      aria-label={node.name}
+    >
       <div className={styles.top}>
         <NodeIcon
           name={node.name}
           color={node.color}
           logo={node.uploaded_logo}
           logoDark={node.uploaded_logo_dark}
-          size={44}
+          size={42}
+          shape="square"
         />
-        <div className={styles.identity}>
-          <h3 className={styles.name}>
-            <Link to={paths.node(node.slug)} className={styles.nameLink} tabIndex={-1}>
-              {node.name}
-            </Link>
-            <NodeBadges verified={node.community_verified} official={node.community_official} />
-          </h3>
-          <span className={styles.slug}>n/{node.slug}</span>
-        </div>
         <JoinButton node={node} size="sm" />
+      </div>
+      <div className={styles.identity}>
+        <h3 className={styles.name}>
+          <Link to={paths.node(node.slug)} className={styles.nameLink} tabIndex={-1}>
+            {node.name}
+          </Link>
+          <NodeBadges verified={node.community_verified} official={node.community_official} />
+        </h3>
+        <span className={styles.slug}>n/{node.slug}</span>
       </div>
       <p className={cx(styles.description, !description && styles.placeholder)}>
         {description || t('nodes.noDescription')}
@@ -65,6 +73,11 @@ export function NodeCard({ node }: { node: NodeSummary }): React.JSX.Element {
           <MessagesSquare />
           {t('nodes.topics', { value: formatCount(node.topic_count, i18n.language) })}
         </span>
+        {group && (
+          <Link to={paths.nodeGroup(node.parent_category_id)} className={styles.group}>
+            {group}
+          </Link>
+        )}
       </div>
     </article>
   )

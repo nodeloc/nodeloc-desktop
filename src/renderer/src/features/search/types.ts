@@ -1,19 +1,9 @@
 import type { BasicUser, DirectoryApp, SearchPost, TopicListItem } from '../../api/types'
 
-export type SearchStatus = 'open' | 'closed' | 'archived' | 'noreplies'
-export type SearchOrder = 'latest' | 'likes' | 'views' | 'latest_topic'
-
-/** The advanced filter panel (SEARCH-04). Empty strings mean "any". */
 export interface SearchFilters {
   nodeSlug: string
-  /** As typed: comma or space separated. */
-  tags: string
-  author: string
-  /** `YYYY-MM-DD`, straight from a date input. */
-  after: string
-  before: string
-  status: SearchStatus | ''
-  order: SearchOrder | ''
+  period: '' | 'today' | 'week' | 'month'
+  order: '' | 'new'
 }
 
 /** A post hit joined to its topic (the response lists them separately). */

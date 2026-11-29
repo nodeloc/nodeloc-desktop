@@ -17,7 +17,7 @@ const THEME_ICONS: Record<ThemeSource, ReactNode> = {
 }
 
 /** The saved theme source and a setter. Sets nativeTheme in the main process, which flips `prefers-color-scheme` here. */
-function useThemeSource(): { current: ThemeSource | undefined; setSource: (source: ThemeSource) => void } {
+export function useThemeSource(): { current: ThemeSource | undefined; setSource: (source: ThemeSource) => void } {
   const queryClient = useQueryClient()
   const { data: info } = useQuery({
     queryKey: APP_INFO_KEY,
@@ -74,6 +74,7 @@ export function ThemeMenuButton(): React.JSX.Element {
 
   return (
     <DropdownMenu
+      portal
       placement="top"
       trigger={({ toggle }) => (
         <IconButton label={t('sidebar.theme')} size="sm" onClick={toggle}>

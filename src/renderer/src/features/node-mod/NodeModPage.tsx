@@ -1,112 +1,73 @@
-import { ArrowLeft, CircleAlert, LockKeyhole, ShieldOff } from 'lucide-react'
+import { useQuery } from '@tanstack/react-query'
+import { ExternalLink, Shield } from 'lucide-react'
+import { SITE_ORIGIN } from '@shared/site'
 import { useTranslation } from 'react-i18next'
-import { Navigate, useNavigate, useParams } from 'react-router'
-import { isApiErrorKind } from '../../api/client'
+import { Link, useParams } from 'react-router'
+import { apiRequest, isApiErrorKind } from '../../api/client'
 import { useErrorMessage } from '../../api/use-error-message'
 import { Button } from '../../components/Button'
 import { EmptyState } from '../../components/EmptyState'
-import { ErrorBoundary } from '../../components/ErrorBoundary'
-import { SkeletonGroup, SkeletonLine } from '../../components/Skeleton'
-import { NotFoundPage } from '../../layout/NotFoundPage'
+import { Spinner } from '../../components/Spinner'
 import { paths } from '../../lib/routes'
+import { useAuthStateQuery } from '../account/use-session'
 import { useSignInDialog } from '../account/sign-in-store'
-import { NodeLoadError } from '../nodes/NodeLoadError'
+import { ReviewQueue } from './ReviewQueue'
+import { NodeSettingsEditor, NodeChannels, NodeRulesEditor } from './NodeEditors'
+import { AccessList, MembersPanel, InvitesPanel, LogPanel, StatsPanel } from './NodeManagementLists'
+import { managementKey, nodeBase, type Management } from './management'
 import styles from './NodeModPage.module.css'
-import { isModSectionVisible, MOD_SECTIONS } from './sections'
-import { useModTools } from './use-mod-tools'
 
-/** `/n/:slug/mod` and `/n/:slug/mod/:section`: one section of a node's mod tools. */
-export function NodeModPage(): React.JSX.Element {
+const sections = ['overview', 'channels', 'members', 'access', 'rules', 'invites', 'log', 'stats'] as const
+
+function WebsiteTools({ slug, tools }: { slug: string; tools: ('flair'|'restricted'|'tags'|'channels'|'bots')[] }) {
   const { t } = useTranslation()
-  const navigate = useNavigate()
-  const errorMessage = useErrorMessage()
-  const showSignIn = useSignInDialog((state) => state.show)
-  const { slug = '', section: sectionKey = 'overview' } = useParams()
-  const { node, mod } = useModTools(slug)
-
-  const section = MOD_SECTIONS.find((entry) => entry.key === sectionKey)
-  const category = node.data?.category
-
-  if (node.isError && isApiErrorKind(node.error, 'notFound')) return <NotFoundPage />
-
-  let body: React.JSX.Element
-  if (node.isError) {
-    body = <NodeLoadError error={node.error} onRetry={() => void node.refetch()} />
-  } else if (!category || (mod.isPending && !mod.isError)) {
-    body = <ModPageSkeleton />
-  } else if (mod.isError) {
-    if (isApiErrorKind(mod.error, 'unauthorized')) {
-      body = (
-        <EmptyState
-          icon={<LockKeyhole />}
-          title={t('nodeMod.signIn')}
-          action={
-            <Button variant="primary" onClick={showSignIn}>
-              {t('account.signIn')}
-            </Button>
-          }
-        />
-      )
-    } else if (isApiErrorKind(mod.error, 'forbidden')) {
-      body = (
-        <EmptyState
-          icon={<ShieldOff />}
-          title={t('nodeMod.forbidden.title')}
-          description={t('nodeMod.forbidden.description')}
-          action={<Button onClick={() => navigate(paths.node(slug))}>{t('nodeMod.back')}</Button>}
-        />
-      )
-    } else {
-      body = (
-        <EmptyState
-          icon={<CircleAlert />}
-          title={errorMessage(mod.error)}
-          action={
-            <Button variant="primary" onClick={() => void mod.refetch()}>
-              {t('common.retry')}
-            </Button>
-          }
-        />
-      )
-    }
-  } else {
-    // Unknown sections, and owner-only ones for a moderator, land on the overview (as on the web).
-    if (!section || !isModSectionVisible(section, mod.data, category)) {
-      return <Navigate to={paths.nodeMod(slug)} replace />
-    }
-    const Section = section.component
-    body = (
-      <ErrorBoundary resetKey={`${slug}:${section.key}`}>
-        <Section category={category} mod={mod.data} />
-      </ErrorBoundary>
-    )
-  }
-
-  return (
-    <section className={styles.page}>
-      <header className={styles.toolbar}>
-        <h1 className={styles.title}>
-          {section && <span className={styles.titleIcon}>{section.icon}</span>}
-          <span className={styles.titleText}>{section ? t(section.label) : t('nodeMod.title')}</span>
-        </h1>
-        <Button variant="ghost" size="sm" icon={<ArrowLeft />} onClick={() => navigate(paths.node(slug))}>
-          {t('nodeMod.back')}
-        </Button>
-      </header>
-      <div className={styles.scroller}>
-        <div className={styles.content}>{body}</div>
-      </div>
-    </section>
-  )
+  return <div className={styles.controls}>{tools.map(tool =>
+    <Button key={tool} size="sm" icon={<ExternalLink />} onClick={() => void window.nodeloc.browser.open(SITE_ORIGIN + paths.node(slug) + '/manage#' + tool)}>
+      {t('nodeMod.webTools.' + tool)}
+    </Button>)}</div>
 }
 
-function ModPageSkeleton(): React.JSX.Element {
-  return (
-    <SkeletonGroup className={styles.skeleton}>
-      <SkeletonLine width={0.6} />
-      <SkeletonLine width={1} height={88} />
-      <SkeletonLine width={1} height={160} />
-      <SkeletonLine width={0.8} />
-    </SkeletonGroup>
-  )
+export function NodeModPage(): React.JSX.Element | null {
+  const { slug, section = 'channels' } = useParams()
+  const { t } = useTranslation()
+  const describe = useErrorMessage()
+  const auth = useAuthStateQuery()
+  const username = auth.data?.status === 'signedIn' ? auth.data.username : undefined
+  const management = useQuery({
+    queryKey: [...managementKey(slug || ''), username, 'detail'], enabled: Boolean(slug && username),
+    queryFn: () => apiRequest<Management>({ path: nodeBase(slug!) + '/manage', expectedUsername: username })
+  })
+  if (!slug) return null
+  if (auth.isPending) return <Spinner />
+  if (!username) return <EmptyState icon={<Shield />} title={t('nodeMod.adminHint')} action={<Button onClick={() => useSignInDialog.getState().show()}>{t('account.signIn')}</Button>} />
+  if (management.isPending) return <Spinner />
+  if (!management.data || isApiErrorKind(management.error, 'unauthorized', 'forbidden', 'notFound')) return <EmptyState icon={<Shield />} title={describe(management.error)} action={<Button onClick={() => void management.refetch()}>{t('common.retry')}</Button>} />
+  const data = management.data
+  const reviewing = section === 'review'
+  const active = sections.find(key => key === section) ?? 'channels'
+  return <section className={styles.page}>
+    <header className={styles.bar}><Shield /><h1>{t(reviewing ? 'nodeMod.manage' : 'nodeMod.entry')}</h1>
+      <span>{t(reviewing ? 'nodeMod.queueHint' : 'nodeMod.adminHint')}</span>
+      <Link to={paths.nodeMod(slug, reviewing ? 'channels' : 'review')}>{t(reviewing ? 'nodeMod.entry' : 'nodeMod.seeQueue')}</Link>
+    </header>
+    {reviewing ? <ReviewQueue key={username + ':' + slug} slug={slug} username={username} /> : <div className={styles.split}>
+      <nav aria-label={t('nodeMod.entry')} className={styles.menu}>{sections.map(key =>
+        <Link key={key} to={paths.node(slug) + '/mod/' + key} aria-current={active === key ? 'page' : undefined}>{t('nodeMod.' + key)}</Link>)}
+      </nav>
+      <section className={styles.content} key={slug + ':' + active}>
+        <h2>{t('nodeMod.' + active)}</h2>
+        {(active === 'overview' || active === 'access') && <NodeSettingsEditor slug={slug} data={data} access={active === 'access'} />}
+        {active === 'access' && data.can_edit && <AccessList slug={slug}/>}
+        {active === 'channels' && <><NodeChannels slug={slug} data={data} />
+          {data.can_edit && <><WebsiteTools slug={slug} tools={['tags']}/>
+            <section className={styles.box}><h3>{t('nodeMod.extensions')}</h3><WebsiteTools slug={slug} tools={['channels','bots']}/></section></>}</>}
+        {active === 'members' && <><MembersPanel slug={slug} canEdit={data.can_edit} />
+          <WebsiteTools slug={slug} tools={data.can_edit ? ['flair','restricted'] : ['restricted']}/></>}
+        {active === 'rules' && <NodeRulesEditor slug={slug} rules={data.rules} canEdit={data.can_edit} />}
+        {active === 'invites' && <InvitesPanel slug={slug} />}
+        {active === 'log' && <LogPanel slug={slug} />}
+        {active === 'stats' && <StatsPanel slug={slug} />}
+      </section>
+    </div>}
+  </section>
 }

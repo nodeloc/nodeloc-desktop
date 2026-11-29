@@ -3,6 +3,7 @@ import {
   IpcChannel,
   type AuthFailureReason,
   type AuthState,
+  type AppPreferences,
   type NodelocBridge,
   type NotificationCounts,
   type RealtimeMessage,
@@ -22,7 +23,7 @@ const bridge: NodelocBridge = {
   },
   auth: {
     getState: () => ipcRenderer.invoke(IpcChannel.authGetState),
-    start: () => ipcRenderer.invoke(IpcChannel.authStart),
+    start: (provider) => ipcRenderer.invoke(IpcChannel.authStart, provider),
     reopenBrowser: () => ipcRenderer.invoke(IpcChannel.authReopen),
     cancel: () => ipcRenderer.invoke(IpcChannel.authCancel),
     completeWithUrl: (url) => ipcRenderer.invoke(IpcChannel.authComplete, url),
@@ -37,7 +38,15 @@ const bridge: NodelocBridge = {
     getSettings: () => ipcRenderer.invoke(IpcChannel.notificationsGetSettings),
     updateSettings: (patch) => ipcRenderer.invoke(IpcChannel.notificationsUpdateSettings, patch)
   },
+  siteViews: {
+    referenceCard: (kind, name, username, node) => ipcRenderer.invoke(IpcChannel.siteReferenceCard, kind, name, username, node),
+    postOrigin: (id,username)=>ipcRenderer.invoke(IpcChannel.sitePostOrigin,id,username),
+    tags: username=>ipcRenderer.invoke(IpcChannel.siteTags,username),
+    tag: (name,username,filter,page)=>ipcRenderer.invoke(IpcChannel.siteTag,name,username,filter,page),
+    profile: (name,username)=>ipcRenderer.invoke(IpcChannel.siteProfile,name,username)
+  },
   cache: {
+    clear: () => ipcRenderer.invoke(IpcChannel.cacheClear),
     read: (key) => ipcRenderer.invoke(IpcChannel.cacheRead, key),
     write: (key, value) => ipcRenderer.invoke(IpcChannel.cacheWrite, key, value)
   },
@@ -51,7 +60,8 @@ const bridge: NodelocBridge = {
     check: () => ipcRenderer.invoke(IpcChannel.updateCheck)
   },
   theme: {
-    setSource: (source) => ipcRenderer.invoke(IpcChannel.themeSetSource, source)
+    setSource: (source) => ipcRenderer.invoke(IpcChannel.themeSetSource, source),
+    setWindowColors: (colors) => ipcRenderer.invoke(IpcChannel.themeSetWindowColors, colors)
   },
   shell: {
     openExternal: (url) => ipcRenderer.invoke(IpcChannel.openExternal, url),
@@ -59,6 +69,8 @@ const bridge: NodelocBridge = {
     copyText: (text) => ipcRenderer.invoke(IpcChannel.copyText, text)
   },
   browser: {
+    mountSiteView: (request) => ipcRenderer.invoke(IpcChannel.siteMount, request),
+    mountAdmin: (request) => ipcRenderer.invoke(IpcChannel.adminMount, request),
     open: (url) => ipcRenderer.invoke(IpcChannel.browserOpen, url)
   },
   apps: {
@@ -71,10 +83,14 @@ const bridge: NodelocBridge = {
     open: (route) => ipcRenderer.invoke(IpcChannel.windowOpen, route)
   },
   events: {
+    onOpenSitePage: (listener) => subscribe<[string]>(IpcChannel.openSitePage, listener),
+    onSiteLocation: (listener) => subscribe<[string, string]>(IpcChannel.siteLocation, listener),
+    onAdminLocation: (listener) => subscribe<[string, string]>(IpcChannel.adminLocation, listener),
     onDeepLink: (listener) => subscribe<[string]>(IpcChannel.deepLink, listener),
     onAuthChanged: (listener) => subscribe<[AuthState]>(IpcChannel.authChanged, listener),
     onAuthError: (listener) => subscribe<[AuthFailureReason]>(IpcChannel.authError, listener),
     onRealtime: (listener) => subscribe<[RealtimeMessage]>(IpcChannel.realtimeMessage, listener),
+    onPreferencesChanged: listener=>subscribe<[AppPreferences]>(IpcChannel.preferencesChanged,listener),
     onNotificationCounts: (listener) => subscribe<[NotificationCounts | null]>(IpcChannel.notificationCounts, listener),
     onUpdateState: (listener) => subscribe<[UpdateState]>(IpcChannel.updateState, listener)
   }

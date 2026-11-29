@@ -1,11 +1,11 @@
 import { ArrowLeft, CircleAlert, LockKeyhole, WifiOff } from 'lucide-react'
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import { useTranslation } from 'react-i18next'
-import { Link, useParams } from 'react-router'
+import { Link, Navigate, useLocation, useNavigate, useParams } from 'react-router'
 import { Virtuoso } from 'react-virtuoso'
-import { isApiErrorKind } from '../../api/client'
+import { ApiException, isApiErrorKind } from '../../api/client'
 import { useSite } from '../../api/site'
-import type { NestedSort, Post, TopicListItem, TopicResponse, TopicView } from '../../api/types'
+import type { NestedSort, Post, TopicListItem, TopicView } from '../../api/types'
 import { useErrorMessage } from '../../api/use-error-message'
 import { Button } from '../../components/Button'
 import { EmptyState } from '../../components/EmptyState'
@@ -22,7 +22,9 @@ import { SortSelect } from './SortSelect'
 import { flattenThread, mergePosts, type ChildState, type ThreadRow } from './thread-tree'
 import { TopicHeader } from './TopicHeader'
 import styles from './TopicPage.module.css'
-import { fetchChildren, isFlatTopicResponse, useFlatTopic, useNestedTopic, useTopicContext } from './use-topic'
+import { useAuthState, useRequireSignIn } from '../account/use-session'
+import { topicBackgroundLocation } from '../../lib/topic-detail-navigation'
+import { fetchChildren, useRelatedTopics, useNestedTopic, useTopicContext } from './use-topic'
 import { useTopicRealtime } from './use-topic-realtime'
 
 /** Stable empty list, so store updates don't fire on every render. */
@@ -51,11 +53,14 @@ export function TopicPage(): React.JSX.Element {
 // Shared thread state
 
 function useThreadState(topicId: number, sort: NestedSort | null) {
+  const { username } = useAuthState()
   const [toggles, setToggles] = useState<ReadonlyMap<number, boolean>>(new Map())
   const [childState, setChildState] = useState<Readonly<Record<number, ChildState>>>({})
   // Replies loaded on demand belong to one sort order; start over when it changes.
+  const generation = useRef(0)
   const [childSort, setChildSort] = useState(sort)
   if (childSort !== sort) {
+    generation.current++
     setChildSort(sort)
     setChildState({})
   }
@@ -65,38 +70,37 @@ function useThreadState(topicId: number, sort: NestedSort | null) {
   }, [])
 
   const loadChildren = useCallback(
-    async (parent: Post, depth: number) => {
-      let page = 0
-      setChildState((current) => {
-        const state = current[parent.id]
-        page = state?.nextPage ?? 0
-        return {
-          ...current,
-          [parent.id]: { posts: state?.posts ?? [], nextPage: page, loading: true, failed: false }
-        }
-      })
+    async (parent: Post, _depth: number) => {
+      const generationAtStart = generation.current
+      const state = childState[parent.id]
+      if (state?.loading) return
+      const loaded = state?.posts ?? parent.children ?? []
+      const page = state?.nextPage ?? Math.max(0, ...loaded.map((post) => post.post_number))
+      setChildState((current) => ({ ...current, [parent.id]: { posts: loaded, nextPage: page, loading: true, failed: false } }))
       try {
-        const response = await fetchChildren(topicId, parent.post_number, sort, page, depth)
+        const response = await fetchChildren(topicId, parent.post_number, page, username)
+        if (generationAtStart !== generation.current) return
         setChildState((current) => {
           const state = current[parent.id]
           return {
             ...current,
             [parent.id]: {
               posts: mergePosts(state?.posts.length ? state.posts : (parent.children ?? []), response.children),
-              nextPage: response.has_more ? page + 1 : null,
+              nextPage: response.next,
               loading: false,
               failed: false
             }
           }
         })
       } catch {
+        if (generationAtStart !== generation.current) return
         setChildState((current) => {
           const state = current[parent.id]
           return { ...current, [parent.id]: { posts: state?.posts ?? [], nextPage: page, loading: false, failed: true } }
         })
       }
     },
-    [topicId, sort]
+    [topicId, childState, username]
   )
 
   return { toggles, childState, toggle, loadChildren }
@@ -186,8 +190,28 @@ function ThreadList({
 function LoadError({ error, onRetry }: { error: unknown; onRetry: () => void }): React.JSX.Element {
   const { t } = useTranslation()
   const errorMessage = useErrorMessage()
-  if (isApiErrorKind(error, 'notFound')) return <NotFoundPage />
+  const { topicId } = useParams()
+  const location = useLocation()
+  const navigate = useNavigate()
+  const auth = useAuthState()
+  const requireSignIn = useRequireSignIn()
+  const target = error instanceof ApiException ? error.error.mergedInto : undefined
+  if (target && target.topicId !== Number(topicId)) {
+    return <Navigate to={paths.topic(target.topicId, target.postNumber)} replace state={location.state} />
+  }
   const locked = isApiErrorKind(error, 'unauthorized', 'forbidden')
+  if (isApiErrorKind(error, 'notFound') || locked) {
+    const background = topicBackgroundLocation(location.state)
+    const signIn = locked && auth.status !== 'signedIn'
+    return <div className={styles.gone}>
+      <span className={styles.goneIcon}>{locked ? <LockKeyhole /> : <CircleAlert />}</span>
+      <h1>{t(signIn ? 'reader.signInRequired' : 'reader.unavailable')}</h1>
+      {error instanceof ApiException && error.error.serverMessage && <p>{error.error.serverMessage}</p>}
+      <div>{signIn && <Button variant="primary" onClick={requireSignIn}>{t('reader.signIn')}</Button>}
+        <Button onClick={() => navigate(background ? background.pathname + background.search : paths.home())}>{t(background ? 'reader.backToList' : 'profile.backHome')}</Button>
+      </div>
+    </div>
+  }
   return (
     <EmptyState
       icon={locked ? <LockKeyhole /> : isApiErrorKind(error, 'offline') ? <WifiOff /> : <CircleAlert />}
@@ -214,23 +238,16 @@ function NestedTopic({ topicId }: { topicId: number }): React.JSX.Element {
   const nested = useNestedTopic(topicId, sort)
   const { toggles, childState, toggle, loadChildren } = useThreadState(topicId, sort)
 
-  // Private messages may return 404 or redirect to /t and return a post stream.
-  const response = nested.data?.pages[0]
-  const flatResponse = isFlatTopicResponse(response) ? response : undefined
-  const useFlat = Boolean(flatResponse) || (nested.isError && isApiErrorKind(nested.error, 'notFound'))
-
-  const firstPage = isFlatTopicResponse(response) ? undefined : response
-  const lastPage = nested.data?.pages[nested.data.pages.length - 1]
-  const roots = useMemo(() => nested.data?.pages.flatMap((page) => isFlatTopicResponse(page) ? [] : page.roots) ?? [], [nested.data])
+  const firstPage = nested.data?.pages[0]
+  const roots = useMemo(() => nested.data?.pages.flatMap((page) => page.roots) ?? [], [nested.data])
   const rows = useMemo(
     () => flattenThread(roots, { toggles, childState, collapseThreshold: threshold }),
     [roots, toggles, childState, threshold]
   )
-  const related = useMemo(() => lastPage?.related_topics ?? lastPage?.suggested_topics ?? NO_TOPICS, [lastPage])
+  const related = useRelatedTopics(topicId, Boolean(firstPage)).data ?? NO_TOPICS
   usePublishActiveTopic(firstPage?.topic, firstPage?.op_post, related)
-  const live = useTopicRealtime(useFlat ? undefined : firstPage?.topic)
+  const live = useTopicRealtime(firstPage?.topic)
 
-  if (useFlat) return <FlatTopic topicId={topicId} initialData={flatResponse} />
   if (nested.isPending) {
     return (
       <ReaderFrame>
@@ -247,7 +264,7 @@ function NestedTopic({ topicId }: { topicId: number }): React.JSX.Element {
   }
 
   const { topic, op_post: op } = firstPage
-  const effectiveSort = sort ?? firstPage.effective_sort ?? firstPage.sort ?? 'top'
+  const effectiveSort = sort ?? 'top'
 
   const footer = (
     <div className={styles.footer}>
@@ -262,11 +279,11 @@ function NestedTopic({ topicId }: { topicId: number }): React.JSX.Element {
   )
 
   return (
-    <ReaderFrame topic={topic} controls={topic.posts_count > 1 ? <SortSelect value={effectiveSort} onChange={setSort} /> : undefined}>
+    <ReaderFrame topic={topic} op={op}>
     <ThreadList
       topicId={topicId}
       rows={rows}
-      header={<TopicHeader topic={topic} op={op} repliesLoading={nested.isPlaceholderData} />}
+      header={<TopicHeader topic={topic} op={op} controls={topic.posts_count > 1 ? <SortSelect value={effectiveSort} onChange={setSort} /> : undefined} repliesLoading={nested.isPlaceholderData} />}
       refreshing={nested.isPlaceholderData}
       footer={footer}
       topicOwnerId={op.user_id}
@@ -299,7 +316,8 @@ function FocusedThread({ topicId, postNumber }: { topicId: number; postNumber: n
   const context = useTopicContext(topicId, postNumber)
   const { toggles, childState, toggle, loadChildren } = useThreadState(topicId, sort)
 
-  const data = isFlatTopicResponse(context.data) ? undefined : context.data
+  const data = context.data
+  const related = useRelatedTopics(topicId, Boolean(data)).data ?? NO_TOPICS
   const rows = useMemo(() => {
     if (!data) return []
     const ancestors = data.ancestor_chain ?? []
@@ -325,10 +343,8 @@ function FocusedThread({ topicId, postNumber }: { topicId: number; postNumber: n
     return [...ancestorRows, ...thread]
   }, [data, toggles, childState, threshold])
 
-  usePublishActiveTopic(data?.topic, data?.op_post, data?.related_topics ?? NO_TOPICS)
+  usePublishActiveTopic(data?.topic, data?.op_post, related)
 
-  // A focused flat response may omit the opening post; load the whole stream.
-  if (isFlatTopicResponse(context.data)) return <FlatTopic topicId={topicId} />
   if (context.isPending) {
     return (
       <ReaderFrame>
@@ -337,7 +353,9 @@ function FocusedThread({ topicId, postNumber }: { topicId: number; postNumber: n
     )
   }
   // If the post can't be focused (deleted, or no nested view), fall back to the whole topic.
-  if (context.isError && isApiErrorKind(context.error, 'notFound')) return <NestedTopic topicId={topicId} />
+  if (context.isError && isApiErrorKind(context.error, 'notFound') && !(context.error instanceof ApiException && context.error.error.mergedInto)) {
+    return <NestedTopic topicId={topicId} />
+  }
   if (context.isError || !data) {
     return (
       <ReaderFrame>
@@ -357,7 +375,7 @@ function FocusedThread({ topicId, postNumber }: { topicId: number; postNumber: n
   )
 
   return (
-    <ReaderFrame topic={data.topic}>
+    <ReaderFrame topic={data.topic} op={data.op_post}>
       <ThreadList
         topicId={topicId}
         rows={rows}
@@ -368,90 +386,6 @@ function FocusedThread({ topicId, postNumber }: { topicId: number; postNumber: n
         initialIndex={Math.max(0, (data.ancestor_chain?.length ?? 0))}
         onToggle={toggle}
         onLoadChildren={(parent, depth) => void loadChildren(parent, depth)}
-      />
-    </ReaderFrame>
-  )
-}
-
-// ---------------------------------------------------------------------------
-// Chronological fallback
-
-function FlatTopic({ topicId, initialData }: { topicId: number; initialData?: TopicResponse }): React.JSX.Element {
-  const { t } = useTranslation()
-  const { first, more, hasRemaining } = useFlatTopic(topicId, true, initialData)
-
-  const posts = useMemo(() => {
-    const initial = first.data?.post_stream.posts ?? []
-    const extra = more.data?.pages.flatMap((page) => page.post_stream.posts) ?? []
-    return mergePosts(initial, extra)
-  }, [first.data, more.data])
-
-  const op = posts.find((post) => post.post_number === 1)
-  const rows = useMemo<ThreadRow[]>(
-    () =>
-      posts
-        .filter((post) => post.post_number !== 1)
-        .map((post) => ({
-          type: 'post',
-          key: `f${post.id}`,
-          post,
-          depth: 0,
-          ancestorIds: [],
-          continues: [],
-          hasChildren: false,
-          collapsed: false,
-          lowScore: false
-        })),
-    [posts]
-  )
-
-  usePublishActiveTopic(first.data, op, first.data?.related_topics ?? first.data?.suggested_topics ?? NO_TOPICS)
-
-  if (first.isPending) {
-    return (
-      <ReaderFrame>
-        <ReaderSkeleton />
-      </ReaderFrame>
-    )
-  }
-  if (first.isError || !first.data) {
-    return (
-      <ReaderFrame>
-        <LoadError error={first.error} onRetry={() => void first.refetch()} />
-      </ReaderFrame>
-    )
-  }
-  if (!op) {
-    return (
-      <ReaderFrame topic={first.data}>
-        <EmptyState icon={<CircleAlert />} title={t('reader.privateTopic')} />
-      </ReaderFrame>
-    )
-  }
-
-  const canLoadMore = hasRemaining && (more.data ? more.hasNextPage : true)
-  const footer = (
-    <div className={styles.footer}>
-      {more.isFetching && <Spinner size={24} />}
-      {!more.isFetching && canLoadMore && (
-        <Button size="sm" onClick={() => void (more.data ? more.fetchNextPage() : more.refetch())}>
-          {t('reader.loadMoreReplies')}
-        </Button>
-      )}
-      {!canLoadMore && rows.length > 0 && <span className={styles.end}>{t('reader.endOfReplies')}</span>}
-    </div>
-  )
-
-  return (
-    <ReaderFrame topic={first.data}>
-      <ThreadList
-        topicId={topicId}
-        rows={rows}
-        header={<TopicHeader topic={first.data} op={op} />}
-        footer={footer}
-        topicOwnerId={op.user_id}
-        onToggle={() => undefined}
-        onLoadChildren={() => undefined}
       />
     </ReaderFrame>
   )

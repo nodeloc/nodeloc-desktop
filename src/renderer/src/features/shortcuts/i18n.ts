@@ -13,6 +13,9 @@ export default defineMessages({
       }
     },
     keys: {
+      theme: '切换浅色与深色',
+      switchNode: '切换节点',
+      reorderNode: '调整选中节点的顺序',
       quickSwitcher: '快速切换器',
       search: '聚焦搜索框',
       searchSite: '全站搜索',
@@ -25,20 +28,24 @@ export default defineMessages({
       next: '下一个话题或楼层',
       previous: '上一个话题或楼层',
       open: '打开选中的话题',
-      reply: '回复当前话题（或选中的楼层）'
+      reply: '刷新列表，或回复当前话题'
     },
     switcher: {
       label: '快速切换',
+      composeIn: '在 n/{{node}} 发帖',
+      toggleTheme: '切换浅色 / 深色',
       placeholder: '跳转到节点、话题、聊天频道或页面…',
       empty: '没有匹配的结果',
       searchFor: '搜索“{{query}}”',
       directMessage: '私聊',
       section: '分区',
       groups: {
+        actions: '操作',
         pages: '页面',
-        topics: '最近浏览的话题',
+        users: '用户',
+        topics: '主题',
         joined: '已加入的节点',
-        recentNodes: '最近访问的节点',
+        recentNodes: '常去节点',
         channels: '聊天频道',
         feeds: '自定义 Feed',
         nodes: '节点',
@@ -73,6 +80,9 @@ export default defineMessages({
       }
     },
     keys: {
+      theme: 'Toggle light and dark mode',
+      switchNode: 'Switch node',
+      reorderNode: 'Reorder the focused node',
       quickSwitcher: 'Quick switcher',
       search: 'Focus search',
       searchSite: 'Search the site',
@@ -89,16 +99,20 @@ export default defineMessages({
     },
     switcher: {
       label: 'Quick switcher',
+      composeIn: 'Post in n/{{node}}',
+      toggleTheme: 'Switch light / dark theme',
       placeholder: 'Jump to a node, topic, channel or page…',
       empty: 'Nothing matches',
       searchFor: 'Search for “{{query}}”',
       directMessage: 'Direct message',
       section: 'Section',
       groups: {
+        actions: 'Actions',
         pages: 'Pages',
-        topics: 'Recent topics',
+        users: 'Users',
+        topics: 'Topics',
         joined: 'Joined nodes',
-        recentNodes: 'Recently visited nodes',
+        recentNodes: 'Frequently visited nodes',
         channels: 'Chat channels',
         feeds: 'Custom feeds',
         nodes: 'Nodes',

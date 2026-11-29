@@ -9,25 +9,23 @@ import type { NodeCategory } from './types'
 import { normalizeLevel, useNodeNotificationLevel, type NotificationLevel } from './use-node-notifications'
 
 /** Discourse's own menu order: most to least attention. */
-const LEVEL_ORDER: NotificationLevel[] = [3, 2, 4, 1, 0]
+const LEVEL_ORDER: NotificationLevel[] = [3, 2, 1, 0]
 
 const LEVEL_KEYS: Record<NotificationLevel, string> = {
   0: 'muted',
   1: 'regular',
   2: 'tracking',
-  3: 'watching',
-  4: 'watchingFirstPost'
+  3: 'watching'
 }
 
 const LEVEL_ICONS: Record<NotificationLevel, ReactNode> = {
   0: <BellOff />,
   1: <Bell />,
   2: <Bell />,
-  3: <BellRing fill="currentColor" />,
-  4: <BellRing />
+  3: <BellRing fill="currentColor" />
 }
 
-/** 通知 on the node header: pick one of the five category notification levels. */
+/** 通知 on the node header: pick the node notification level. */
 export function NotificationLevelMenu({ category }: { category: NodeCategory }): React.JSX.Element {
   const { t } = useTranslation()
   const signedIn = useIsSignedIn()
@@ -51,7 +49,7 @@ export function NotificationLevelMenu({ category }: { category: NodeCategory }):
       </span>
     ),
     onSelect: () => {
-      if (level !== current) setLevel.mutate({ categoryId: category.id, level })
+      if (level !== current) setLevel.mutate({ categoryId: category.id, slug: category.slug, level })
     }
   }))
 

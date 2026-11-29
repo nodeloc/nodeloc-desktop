@@ -1,134 +1,65 @@
-import { Calendar, Clock, Crown, Link, MapPin, MessageCircleMore, Pencil, ShieldCheck, UserCheck, UserMinus, UserPlus } from 'lucide-react'
+import { Calendar, Crown, MessageCircleMore, Pencil, ShieldCheck, UserCheck, UserMinus, UserPlus } from 'lucide-react'
 import { useMemo, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { Avatar } from '../../components/Avatar'
 import { Button } from '../../components/Button'
 import { SkeletonCircle, SkeletonGroup, SkeletonLine } from '../../components/Skeleton'
 import { absoluteUrl } from '../../lib/discourse'
-import { formatCount, formatRelativeTime } from '../../lib/format'
 import { useOpenLink } from '../../lib/open-link'
+import { formatCount } from '../../lib/format'
 import { useAuthState, useCurrentUser, useRequireSignIn } from '../account/use-session'
 import { useComposer } from '../composer/composer-store'
 import { HoverSwapButton } from '../social/HoverSwapButton'
 import styles from './ProfileHeader.module.css'
-import { hexColor, htmlToText, isImageUrl, websiteHref } from './profile-text'
-import type { ProfileUser } from './types'
+import { htmlToText } from './profile-text'
+import type { ProfileResponse, ProfileUser } from './types'
 import { useFollowUser } from './use-follow'
 
-export function ProfileHeader({ user }: { user: ProfileUser }): React.JSX.Element {
-  const { t, i18n } = useTranslation()
+export function ProfileHeader({ user, stats, onOpenProfile, onNavigate }: { user: ProfileUser; stats?: ProfileResponse['stats']; onOpenProfile?: () => void; onNavigate?: () => void }): React.JSX.Element {
+  const compact = Boolean(onOpenProfile)
   const openLink = useOpenLink()
+  const { t, i18n } = useTranslation()
   const [bannerFailed, setBannerFailed] = useState(false)
   const auth = useAuthState()
   const currentUser = useCurrentUser()
   const myUsername = auth.status === 'signedIn' ? (currentUser?.username ?? auth.username) : undefined
   const isSelf = !!myUsername && myUsername.toLowerCase() === user.username.toLowerCase()
 
-  const banner = user.profile_background_upload_url || user.card_background_upload_url
+  const banner = user.cover_url
   const displayName = user.name?.trim() || user.username
-  const bio = useMemo(() => (user.bio_excerpt ? htmlToText(user.bio_excerpt) : ''), [user.bio_excerpt])
-  const website = user.website ? websiteHref(user.website) : null
-  const trustLevel = Math.min(Math.max(user.trust_level ?? 0, 0), 4)
+  const bio = useMemo(() => (user.bio_html ? htmlToText(user.bio_html) : ''), [user.bio_html])
   const fullDate = (iso: string): string => new Date(iso).toLocaleString(i18n.language)
 
   return (
-    <section className={styles.card}>
+    <section className={styles.card} data-compact={compact || undefined}>
       <div className={styles.banner}>
-        {banner && !bannerFailed && (
-          <img src={absoluteUrl(banner)} alt="" draggable={false} onError={() => setBannerFailed(true)} />
-        )}
+        {banner && !bannerFailed && <img src={absoluteUrl(banner)} alt="" draggable={false} onError={() => setBannerFailed(true)} />}
       </div>
-
       <div className={styles.body}>
-        <div className={styles.topRow}>
-          <Avatar template={user.avatar_template} username={user.username} size={96} className={styles.avatar} />
-          <div className={styles.actions}>
-            {isSelf ? (
-              <Button
-                icon={<Pencil />}
-                onClick={() =>
-                  void window.nodeloc.browser.open(
-                    `https://www.nodeloc.com/u/${encodeURIComponent(user.username)}/preferences/profile`
-                  )
-                }
-              >
-                {t('profile.editProfile')}
-              </Button>
-            ) : (
-              <>
-                <FollowButton user={user} />
-                <MessageButton user={user} />
-              </>
-            )}
-          </div>
-        </div>
-
+        <Avatar template={user.avatar_url} username={user.username} size={compact ? 60 : 72} className={styles.avatar} />
         <div className={styles.identity}>
           <h1 className={styles.name}>
             <span className={styles.nameText}>{displayName}</span>
-            <Flair user={user} />
+            {user.tier_name && <span className={styles.chip} data-tone="accent">{user.tier_name}</span>}
+            {user.role === 'admin' && <span className={styles.chip} data-tone="accent2"><Crown />{t('profile.admin')}</span>}
+            {user.role === 'moderator' && <span className={styles.chip}><ShieldCheck />{t('profile.moderator')}</span>}
           </h1>
-          <div className={styles.handle}>
-            <span>@{user.username}</span>
-            {user.title && <span className={styles.userTitle}>{user.title}</span>}
-          </div>
-          <div className={styles.chips}>
-            <span className={styles.chip} data-tone="accent">
-              {t(`profile.trustLevels.tl${trustLevel}`)}
-            </span>
-            {user.admin && (
-              <span className={styles.chip} data-tone="accent2">
-                <Crown fill="currentColor" />
-                {t('profile.admin')}
-              </span>
-            )}
-            {user.moderator && !user.admin && (
-              <span className={styles.chip} data-tone="neutral">
-                <ShieldCheck />
-                {t('profile.moderator')}
-              </span>
-            )}
-          </div>
+          <div className={styles.handle}>@{user.username}{user.title && <span>{user.title}</span>}</div>
+          {bio && <p className={styles.bio}>{bio}</p>}
         </div>
-
-        {bio && <p className={styles.bio}>{bio}</p>}
-
-        <ul className={styles.facts}>
-          {user.location && (
-            <li>
-              <MapPin />
-              {user.location}
-            </li>
-          )}
-          {website && (
-            <li>
-              <Link />
-              <button type="button" className={styles.website} title={website} onClick={() => openLink(website)}>
-                {user.website_name || user.website}
-              </button>
-            </li>
-          )}
-          {user.created_at && (
-            <li title={fullDate(user.created_at)}>
-              <Calendar />
-              {t('profile.joined', {
-                date: new Intl.DateTimeFormat(i18n.language, { dateStyle: 'medium' }).format(new Date(user.created_at))
-              })}
-            </li>
-          )}
-          {user.last_seen_at && (
-            <li title={fullDate(user.last_seen_at)}>
-              <Clock />
-              {t('profile.lastSeen', { time: formatRelativeTime(user.last_seen_at, i18n.language) })}
-            </li>
-          )}
-        </ul>
-
         <dl className={styles.counts}>
-          <Count label={t('profile.followers')} value={user.total_followers} />
-          <Count label={t('profile.following')} value={user.total_following} />
-          <Count label={t('profile.energy')} value={user.gamification_score} highlight />
+          {stats && <Count label={t('profile.stats.topics')} value={stats.topic_count} />}
+          {stats && !compact && <Count label={t('profile.stats.replies')} value={stats.post_count} />}
+          <Count label={t('profile.followers')} value={user.follower_count} />
+          {!compact && <Count label={t('profile.following')} value={user.following_count} />}
+          {isSelf && <Count label={t('profile.energy')} value={currentUser?.gamification_score} highlight />}
         </dl>
+        {compact && user.created_at && <div className={styles.joined} title={fullDate(user.created_at)}><Calendar />{t('profile.joined', { date: new Intl.DateTimeFormat(i18n.language, { year: 'numeric', month: 'short' }).format(new Date(user.created_at)) })}</div>}
+        <div className={styles.actions}>
+          {onOpenProfile && <Button onClick={onOpenProfile}>{t('profile.viewFullProfile')}</Button>}
+          {isSelf ? <Button icon={<Pencil />} onClick={() => { onNavigate?.(); openLink('/settings#profile') }}>{t('profile.editProfile')}</Button> :
+            <><FollowButton user={user} /><MessageButton user={user} /></>}
+        </div>
       </div>
     </section>
   )
@@ -149,13 +80,13 @@ function Count({ label, value, highlight = false }: { label: string; value?: num
  * 关注, or 已关注 revealing 取消关注 on hover. Signed-out clicks open sign-in;
  * hidden when the server says this user can't be followed.
  */
-function FollowButton({ user }: { user: ProfileUser }): React.JSX.Element | null {
+export function FollowButton({ user }: { user: ProfileUser }): React.JSX.Element | null {
   const { t } = useTranslation()
   const signedIn = useAuthState().status === 'signedIn'
   const requireSignIn = useRequireSignIn()
   const follow = useFollowUser(user.username)
 
-  if (signedIn && user.is_followed) {
+  if (signedIn && user.viewer_following) {
     return (
       <HoverSwapButton
         label={t('profile.followingState')}
@@ -169,7 +100,7 @@ function FollowButton({ user }: { user: ProfileUser }): React.JSX.Element | null
       />
     )
   }
-  if (signedIn && user.can_follow === false) return null
+  if (signedIn && user.viewer_blocked) return null
 
   return (
     <Button
@@ -196,7 +127,7 @@ function MessageButton({ user }: { user: ProfileUser }): React.JSX.Element | nul
   const requireSignIn = useRequireSignIn()
   const openMessage = useComposer((state) => state.openMessage)
 
-  if (signedIn && user.can_send_private_message_to_user === false) return null
+  if (signedIn && user.can_message === false) return null
 
   return (
     <Button
@@ -207,38 +138,6 @@ function MessageButton({ user }: { user: ProfileUser }): React.JSX.Element | nul
     >
       {t('profile.message')}
     </Button>
-  )
-}
-
-/** Group flair: an uploaded image, or a Font Awesome name we can't draw, shown as a coloured initial. */
-function Flair({ user }: { user: ProfileUser }): React.JSX.Element | null {
-  const [failed, setFailed] = useState(false)
-  const { flair_url: url, flair_name: name } = user
-  if (!url) return null
-
-  if (isImageUrl(url)) {
-    if (failed) return null
-    return (
-      <img
-        className={styles.flair}
-        src={absoluteUrl(url)}
-        alt=""
-        title={name ?? undefined}
-        draggable={false}
-        onError={() => setFailed(true)}
-      />
-    )
-  }
-
-  return (
-    <span
-      className={styles.flair}
-      style={{ background: hexColor(user.flair_bg_color), color: hexColor(user.flair_color) }}
-      title={name ?? undefined}
-      aria-hidden="true"
-    >
-      {Array.from(name || url)[0]?.toUpperCase()}
-    </span>
   )
 }
 

@@ -1,12 +1,17 @@
 import type { Location } from 'react-router'
+import type { RepostSummary } from '../api/types'
 
 export interface TopicDetailNavigationState {
   /** Route that stays in the third column while the topic opens in the fourth. */
   backgroundLocation: Location
+  repost?: { topicId: number; viewer?: string; source: RepostSummary }
 }
 
-export function topicDetailState(backgroundLocation: Location): TopicDetailNavigationState {
-  return { backgroundLocation }
+export function topicDetailState(
+  backgroundLocation: Location,
+  repost?: TopicDetailNavigationState['repost']
+): TopicDetailNavigationState {
+  return repost ? { backgroundLocation, repost } : { backgroundLocation }
 }
 
 export function topicBackgroundLocation(state: unknown): Location | undefined {

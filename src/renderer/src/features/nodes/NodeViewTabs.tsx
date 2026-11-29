@@ -1,31 +1,22 @@
-import { Flame, Sparkles, Star, Trophy, Zap } from 'lucide-react'
-import type { ReactNode } from 'react'
+import { useQuery } from '@tanstack/react-query'
+import { apiRequest } from '../../api/client'
 import { useTranslation } from 'react-i18next'
 import { NavLink } from 'react-router'
-import { cx } from '../../lib/cx'
-import { NODE_VIEWS, paths, type NodeView } from '../../lib/routes'
-import styles from './NodeViewTabs.module.css'
+import { paths } from '../../lib/routes'
+import styles from '../feed/TopicList.module.css'
 
-const VIEW_ICONS: Record<NodeView, ReactNode> = {
-  latest: <Zap fill="currentColor" />,
-  new: <Sparkles />,
-  hot: <Flame fill="currentColor" />,
-  featured: <Star fill="currentColor" />,
-  top: <Trophy />
-}
-
-/** A node's topic views (最新, 新话题, 热门…) as tabs at the start of the list toolbar. */
-export function NodeViewTabs({ slug }: { slug: string }): React.JSX.Element {
+export function NodeViewTabs({ slug, tag }: { slug: string; tag?: string }) {
   const { t } = useTranslation()
+  const tags = useQuery({ queryKey: ['node-tags', slug], queryFn: () =>
+    apiRequest<{ tags: { name: string; label?: string }[] }>({ path: '/api/v1/nodes/' + encodeURIComponent(slug) + '/tags' }), staleTime: 60_000 })
   return (
-    <nav className={styles.tabs} aria-label={t('nodes.sidebar.views')}>
-      {NODE_VIEWS.map((view) => (
-        // `end` keeps 最新 (the base route) from matching every view.
-        <NavLink key={view} to={paths.node(slug, view)} end className={({ isActive }) => cx(styles.tab, isActive && styles.active)}>
-          {VIEW_ICONS[view]}
-          {t(`feed.filters.${view}`)}
+    <nav aria-label={t('nodes.sidebar.views')} style={{ display: 'flex', gap: 4 }}>
+      {(['latest', 'new', 'hot', 'featured', 'unanswered'] as const).map((view) => (
+        <NavLink key={view} to={tag ? paths.nodeTag(slug, tag, view) : paths.node(slug, view)} end className={styles.tab}>
+          {t(view === 'latest' ? 'deskFeed.replySort' : view === 'new' ? 'deskFeed.newSort' : view === 'unanswered' ? 'nodeMod.unanswered' : 'feed.filters.' + view)}
         </NavLink>
       ))}
+      {tags.data?.tags.map(option => <NavLink key={option.name} className={styles.tab} to={paths.nodeTag(slug, option.name)}>{option.label || option.name}</NavLink>)}
     </nav>
   )
 }

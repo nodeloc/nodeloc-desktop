@@ -4,14 +4,15 @@ import { showToast } from '../../components/toast-store'
 import { useWriteErrorMessage } from '../social/use-write-error'
 import type { NodeResponse } from './types'
 
-/** Discourse category notification levels. */
-export type NotificationLevel = 0 | 1 | 2 | 3 | 4
+/** Numeric values used by the desktop notification menu. */
+export type NotificationLevel = 0 | 1 | 2 | 3
 
 export function normalizeLevel(level: number | null | undefined): NotificationLevel {
-  return level === 0 || level === 2 || level === 3 || level === 4 ? level : 1
+  return level === 0 || level === 2 || level === 3 ? level : 1
 }
 
 interface Variables {
+  slug: string
   categoryId: number
   level: NotificationLevel
 }
@@ -22,11 +23,11 @@ export function useNodeNotificationLevel() {
   const writeError = useWriteErrorMessage()
 
   return useMutation<unknown, unknown, Variables, { previous: Array<[QueryKey, NodeResponse | undefined]> }>({
-    mutationFn: ({ categoryId, level }) =>
+    mutationFn: ({ slug, level }) =>
       apiRequest<unknown>({
-        method: 'POST',
-        path: `/category/${categoryId}/notifications`,
-        form: [['notification_level', level]],
+        method: 'PUT',
+        path: `/api/v1/nodes/${encodeURIComponent(slug)}/notification`,
+        json: { level: level === 0 ? 'muted' : level === 2 ? 'tracking' : level === 3 ? 'watching' : 'normal' },
         priority: 'user'
       }),
     onMutate: async ({ categoryId, level }) => {

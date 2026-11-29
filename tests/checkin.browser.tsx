@@ -19,24 +19,25 @@ export async function runTests(): Promise<string[]> {
       await new Promise((resolve) => setTimeout(resolve, 20))
     }
   }
-  for (const [name, response, completed] of [
-    ['success', { ok: true, data: { success: true, points: 5 } }, true],
-    ['already checked in (Chinese)', { ok: true, data: { success: false, message: '您今天已经签到过了' } }, true],
-    ['already checked in (English)', { ok: true, data: { success: false, message: "You've already checked in today" } }, true],
-    ['HTTP 200 save failure', { ok: true, data: { success: false, message: '保存失败' } }, false],
-    ['HTTP 200 empty failure', { ok: true, data: { success: false } }, false],
-    ['invalid request', { ok: false, error: { kind: 'forbidden', status: 403, serverMessage: '无效的请求' } }, false]
+  for (const [name, initial, response, completed] of [
+    ['success', false, { ok: true, data: { points: 5, balance: 10, day: '2026-11-29' } }, true],
+    ['checked in elsewhere', false, { ok: false, error: { kind: 'conflict', status: 409, errorType: 'already_checked_in' } }, true],
+    ['checked in before opening', true, null, true],
+    ['different conflict', false, { ok: false, error: { kind: 'conflict', status: 409, errorType: 'conflict' } }, false],
+    ['forbidden', false, { ok: false, error: { kind: 'forbidden', status: 403, serverMessage: 'Denied' } }, false]
   ] as const) {
-    localStorage.removeItem('nodeloc.checkin.1')
     useToastStore.getState().dismiss()
     const client = new QueryClient({ defaultOptions: { queries: { retry: false, gcTime: Infinity } } })
-    client.setQueryData(['mobile-meta'], { features: { checkin: true } })
-    let requests = 0
-    window.nodeloc = { api: { request: async (request: { path: string; headers: Record<string, string>; form: [string, string | number][] }) => {
-      check(`${name}: request goes to check-in`, request.path === '/checkin')
-      const nonce = request.headers['X-Checkin-Nonce']
-      check(`${name}: matching unique nonce`, nonce.length >= 10 && new Map(request.form).get('nonce') === nonce)
-      requests++
+    let writes = 0
+    let reads = 0
+    window.nodeloc = { api: { request: async (request: { path: string; method?: string }) => {
+      if (request.path !== '/api/v1/checkin') throw new Error('Unexpected request: ' + request.path)
+      if (!request.method || request.method === 'GET') {
+        reads++
+        return { ok: true, data: { checked_in_today: initial } }
+      }
+      check(name + ' sends POST', request.method === 'POST')
+      writes++
       return response
     } } } as unknown as typeof window.nodeloc
     const container = document.createElement('div')
@@ -44,14 +45,17 @@ export async function runTests(): Promise<string[]> {
     const root = createRoot(container)
     try {
       root.render(<QueryClientProvider client={client}><CheckInButton userId={1} /></QueryClientProvider>)
-      await until(() => Boolean(container.querySelector('button')))
+      await until(() => Boolean(container.querySelector('button')) && reads === 1 && !client.isFetching())
       const button = container.querySelector('button')!
-      check(`${name}: calendar-heart icon`, Boolean(container.querySelector('.lucide-calendar-heart')))
+      await until(() => button.disabled === initial)
+      check(name + ' shows the check-in icon', Boolean(container.querySelector('.lucide-calendar-heart')))
       button.click()
-      await until(() => requests === 1 && Boolean(useToastStore.getState().toast))
-      await until(() => Boolean(container.querySelector('.lucide-calendar-heart')) && (completed ? button.disabled : !button.disabled))
-      check(`${name}: completion state`, button.disabled === completed)
-      check(`${name}: persisted only when completed`, Boolean(localStorage.getItem('nodeloc.checkin.1')) === completed)
+      if (!initial) {
+        await until(() => writes === 1 && Boolean(useToastStore.getState().toast))
+        await until(() => Boolean(container.querySelector('.lucide-calendar-heart')) && button.disabled === completed)
+      }
+      check(name + ' has the correct completion state', button.disabled === completed)
+      check(name + ' sends only the requested write', writes === (initial ? 0 : 1))
     } finally {
       root.unmount()
       container.remove()

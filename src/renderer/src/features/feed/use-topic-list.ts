@@ -1,39 +1,55 @@
 import { useInfiniteQuery } from '@tanstack/react-query'
 import { useMemo } from 'react'
 import { apiRequest } from '../../api/client'
-import type { BasicUser, Tag, TopicListItem, TopicListResponse } from '../../api/types'
+import { useCategoryIndex } from '../../api/site'
+import type { BasicUser, TopicListItem } from '../../api/types'
+import { topicAuthor, topicItem, type ApiTopic } from '../../api/v1-topics'
+import { newestFeedPage, type NodeBatch } from './custom-feed-newest'
 import type { TopicListSource } from './topic-list-source'
 
-export function useTopicList(source: TopicListSource) {
+type Position = { cursor?: string; offset?: number; streams?: NodeBatch[] }
+interface TopicPage { streams?: NodeBatch[]; topics: Array<ApiTopic & Pick<TopicListItem, 'bookmark'>>; next_cursor?: string | null; next_offset?: number | null }
+interface SavedItem { id: number; post_id: number; post_number: number; topic_id: number; topic_title: string; excerpt: string; author: string; created_at: string; node_slug: string; alive: boolean; reachable: boolean }
+
+async function fetchPage(source: TopicListSource, position: Position): Promise<TopicPage> {
+  if (source.newestInNodes) return newestFeedPage(source.newestInNodes, position.streams)
+  const query = { ...source.query, cursor: position.cursor, offset: position.offset }
+  if (source.path === '/api/v1/saved') {
+    const page = await apiRequest<{ bookmarks: SavedItem[]; next_offset: number | null }>({ path: source.path, query })
+    return { next_offset: page.next_offset, topics: page.bookmarks.filter((item) => item.alive && item.reachable).map((item) => ({
+      id: item.topic_id, title: item.topic_title, excerpt: item.excerpt, author: item.author, created_at: item.created_at, node_slug: item.node_slug,
+      first_post_id: item.post_id, bookmark: { id: item.id, postNumber: item.post_number, author: item.author }
+    })) }
+  }
+  return apiRequest<TopicPage>({ path: source.path, query })
+}
+
+export function useTopicList(source: TopicListSource, pageIndex?: number) {
+  const index = useCategoryIndex()
   const query = useInfiniteQuery({
     queryKey: ['topic-list', ...source.key],
-    initialPageParam: 0,
-    queryFn: ({ pageParam }) =>
-      apiRequest<TopicListResponse>({
-        path: source.path,
-        query: { ...source.query, page: pageParam > 0 ? pageParam : undefined }
-      }),
-    // Discourse keeps sending `more_topics_url` past the last page, so also stop on an empty page.
-    getNextPageParam: (lastPage, _pages, lastPageParam) =>
-      lastPage.topic_list.more_topics_url && lastPage.topic_list.topics.length > 0 ? lastPageParam + 1 : undefined
+    initialPageParam: {} as Position,
+    queryFn: ({ pageParam }) => fetchPage(source, pageParam),
+    getNextPageParam: (last): Position | undefined => last.streams ? { streams: last.streams } : last.next_cursor ? { cursor: last.next_cursor }
+      : last.next_offset != null ? { offset: last.next_offset } : undefined
   })
 
   const merged = useMemo(() => {
     const topics: TopicListItem[] = []
     const seen = new Set<number>()
     const users = new Map<number, BasicUser>()
-    for (const page of query.data?.pages ?? []) {
-      for (const user of page.users ?? []) users.set(user.id, user)
-      // Bumped topics can move between pages while paging; keep the first copy.
-      for (const topic of page.topic_list.topics) {
-        if (seen.has(topic.id)) continue
-        seen.add(topic.id)
-        topics.push(topic)
+    const pages = query.data?.pages ?? []
+    for (const page of pageIndex === undefined ? pages : pages.slice(pageIndex, pageIndex + 1)) {
+      for (const item of page.topics) {
+        const key = item.bookmark?.id ?? item.id
+        if (seen.has(key) || (source.key[0] === 'feed' && source.key[1] === 'unread' && !item.unread_count)) continue
+        seen.add(key)
+        topics.push({ ...topicItem(item, index), bookmark: item.bookmark })
+        const author = topicAuthor(item)
+        if (author) users.set(author.id, author)
       }
     }
-    const topTags: Array<string | Tag> = query.data?.pages[0]?.topic_list.top_tags ?? []
-    return { topics, users, topTags }
-  }, [query.data])
-
+    return { topics, users, topTags: [] }
+  }, [pageIndex, query.data, source.key, index])
   return { ...query, ...merged }
 }

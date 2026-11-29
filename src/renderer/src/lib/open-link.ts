@@ -1,18 +1,20 @@
 import { useCallback, useEffect, type RefObject } from 'react'
 import { useNavigate } from 'react-router'
-import { isSiteUrl, parseSiteHref, siteUrlToRoute } from './routes'
+import { useLightbox } from '../features/media/lightbox-store'
+import { siteAttachmentKind } from '@shared/site-attachment'
+import { isSiteUrl, parseSiteHref, paths, siteUrlToRoute } from './routes'
 
 /**
  * The single place a link decides where it goes:
  * forum pages with a native screen → in-app route; other forum pages →
- * in-app browser window; uploads and external sites → system browser.
+ * embedded site page; images and files → preview or download.
  */
 export function useOpenLink(): (href: string) => void {
   const navigate = useNavigate()
 
   return useCallback(
     (href: string) => {
-      const url = parseSiteHref(href)
+      const url = parseSiteHref(href, window.location.origin)
       if (!url) return
 
       if (url.protocol === 'mailto:') {
@@ -21,17 +23,17 @@ export function useOpenLink(): (href: string) => void {
       }
       if (url.protocol !== 'http:' && url.protocol !== 'https:') return
 
+      const attachment = siteAttachmentKind(url)
+      if (attachment === 'image') {
+        useLightbox.getState().open([{ src: url.href }], 0)
+        return
+      }
+      if (attachment === 'file') {
+        void window.nodeloc.shell.saveFile(url.href)
+        return
+      }
       if (isSiteUrl(url)) {
-        if (url.pathname.startsWith('/uploads/') || url.pathname.startsWith('/secure-uploads/')) {
-          void window.nodeloc.shell.openExternal(url.href)
-          return
-        }
-        const route = siteUrlToRoute(url)
-        if (route) {
-          navigate(route)
-          return
-        }
-        void window.nodeloc.browser.open(url.href)
+        navigate(siteUrlToRoute(url) ?? paths.sitePage(url.pathname + url.search + url.hash))
         return
       }
 

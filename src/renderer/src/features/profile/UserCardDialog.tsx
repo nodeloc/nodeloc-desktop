@@ -1,4 +1,4 @@
-import { Ban, CircleAlert, Ellipsis, Flag, UserPlus, UserRound } from 'lucide-react'
+import { Ban, CircleAlert, Ellipsis, Flag, Shield, UserPlus, UserRound } from 'lucide-react'
 import { useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { useNavigate } from 'react-router'
@@ -8,12 +8,14 @@ import { Dialog } from '../../components/Dialog'
 import { DropdownMenu, type MenuItem } from '../../components/DropdownMenu'
 import { EmptyState } from '../../components/EmptyState'
 import { paths } from '../../lib/routes'
-import { useAuthState, useRequireSignIn } from '../account/use-session'
+import { useAccountPermissions, useAuthState, useRequireSignIn } from '../account/use-session'
 import { FlagDialog, type FlagTarget } from '../interactions/FlagDialog'
+import { SharedNodes } from './SharedNodes'
+import { PrivateNote } from './PrivateNote'
 import { InviteToNodeDialog } from './InviteToNodeDialog'
 import { ProfileHeader, ProfileHeaderSkeleton } from './ProfileHeader'
 import { UserScreenDialog } from './UserScreenDialog'
-import { useUserCard } from './use-profile'
+import { useProfile } from './use-profile'
 import styles from './UserCardDialog.module.css'
 
 interface UserCardDialogProps {
@@ -30,9 +32,11 @@ export function UserCardDialog({ username, anchor, onClose, reportTarget }: User
   const { t } = useTranslation()
   const navigate = useNavigate()
   const errorMessage = useErrorMessage()
-  const me = useAuthState().username
+  const auth = useAuthState()
+  const me = auth.status === 'signedIn' ? auth.username : undefined
   const requireSignIn = useRequireSignIn()
-  const profile = useUserCard(username)
+  const permissions = useAccountPermissions().data?.permissions
+  const profile = useProfile(username)
   const [secondary, setSecondary] = useState<SecondaryDialog>(null)
 
   const openFullProfile = (): void => {
@@ -67,14 +71,24 @@ export function UserCardDialog({ username, anchor, onClose, reportTarget }: User
       key: 'invite',
       label: t('profile.invite.action'),
       icon: <UserPlus />,
-      disabled: !user || isSelf,
+      disabled: !user?.viewer_following || isSelf || user.viewer_blocked,
       onSelect: signedInAction('invite')
     }
   ]
 
+  if (user && !isSelf && permissions?.includes('admin.users')) {
+    menu.push({
+      key: 'moderate', label: t('profile.moderate'), icon: <Shield />,
+      onSelect: () => {
+        onClose()
+        navigate(paths.adminUser(user.id))
+      }
+    })
+  }
+
   return (
     <>
-      <Dialog open onClose={onClose} title={t('profile.cardTitle', { username })} width={520} anchor={anchor} bare>
+      <Dialog open onClose={onClose} title={t('profile.cardTitle', { username })} width={320} anchor={anchor} bare>
         <div className={styles.content} data-user-card={username}>
           <div className={styles.moreMenu}>
             <DropdownMenu
@@ -104,7 +118,9 @@ export function UserCardDialog({ username, anchor, onClose, reportTarget }: User
               }
             />
           )}
-          {user && <ProfileHeader user={user} />}
+          {user && <ProfileHeader user={user} stats={profile.data?.stats} onOpenProfile={openFullProfile} onNavigate={onClose} />}
+          {user && me && !isSelf && <SharedNodes account={me} username={username} onOpen={onClose} />}
+          {user && me && !isSelf && <PrivateNote key={me + '/' + username} owner={me} username={username}/>}
         </div>
       </Dialog>
       {secondary === 'screen' && user && <UserScreenDialog user={user} onClose={() => setSecondary(null)} />}

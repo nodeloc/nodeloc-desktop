@@ -1,0 +1,361 @@
+.scroll {
+  min-height: 0;
+  flex: 1;
+  overflow: auto;
+  background: var(--bg);
+}
+.body {
+  max-width: 1220px;
+  padding: 20px 28px;
+  margin: 0 auto;
+}
+.withSide {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 238px;
+  gap: 18px;
+  align-items: start;
+}
+.web,
+.pill,
+.textLink {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  border: 1px solid var(--divider);
+  background: var(--bg);
+  color: var(--text);
+  padding: 5px 12px;
+  border-radius: 15px;
+  font-size: 13px;
+  cursor: pointer;
+}
+.web {
+  margin-left: auto;
+  white-space: nowrap;
+}
+.textLink {
+  padding: 0;
+  border: none;
+  text-align: left;
+  color: var(--accent);
+}
+.card,
+.table,
+.badge,
+.side {
+  border: 1px solid var(--divider);
+  border-radius: 14px;
+  background: var(--bg);
+  overflow: hidden;
+}
+.card,
+.side {
+  padding: 18px;
+}
+.card {
+  border-color: color-mix(in srgb, var(--accent) 20%, var(--divider));
+  background: linear-gradient(120deg, var(--selected), var(--bg) 80%);
+}
+.metrics {
+  display: flex;
+  align-items: flex-start;
+  flex-wrap: wrap;
+  gap: 18px 38px;
+  margin: 0;
+}
+.metrics > div {
+  min-width: 80px;
+}
+.metrics dd {
+  margin: 0;
+  color: var(--text);
+  font-size: 22px;
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+}
+.metrics > div:first-child dd {
+  color: var(--accent);
+  font-size: 28px;
+}
+.metrics dt,
+.muted,
+.row small {
+  color: var(--muted-62);
+  font-size: 12px;
+}
+.section {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+  margin: 18px 0 8px;
+}
+.section h2,
+.side h2 {
+  font-size: 16px;
+  font-weight: 700;
+  margin: 0;
+}
+.section > select {
+  margin-left: auto;
+}
+.options {
+  display: flex;
+  gap: 3px;
+  flex-wrap: wrap;
+}
+.pill[aria-pressed='true'] {
+  color: var(--accent-700);
+  background: var(--selected);
+  border-color: transparent;
+  font-weight: 700;
+}
+.row {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  min-height: 48px;
+  padding: 8px 14px;
+  border-bottom: 1px solid var(--divider);
+  color: var(--text);
+  font-size: 13px;
+}
+.row:last-child {
+  border: 0;
+}
+.row strong,
+.row a {
+  font-weight: 600;
+  color: var(--text);
+}
+.row > div {
+  flex: 1;
+  min-width: 0;
+}
+.row small {
+  display: block;
+}
+.num {
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+  font-weight: 700;
+}
+.num[data-positive='true'] {
+  color: var(--accent);
+}
+.side {
+  background: var(--surface);
+}
+.side .row {
+  padding-inline: 0;
+  justify-content: space-between;
+}
+.state {
+  display: flex;
+  justify-content: center;
+  gap: 10px;
+  align-items: center;
+  padding: 24px;
+  color: var(--muted-62);
+}
+.grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(min(195px, 100%), 1fr));
+  gap: 10px;
+}
+.badge {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 12px;
+}
+.badge small {
+  display: block;
+  color: var(--muted-62);
+  font-size: 12px;
+  margin-top: 2px;
+}
+.badge strong {
+  font-size: 14px;
+}
+.badge > svg {
+  flex: none;
+  color: var(--accent);
+}
+.badge[data-locked='true'] > svg {
+  color: var(--muted-45);
+}
+.linkBox {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+  margin: 10px 0 16px;
+}
+.linkBox input {
+  flex: 1;
+  min-width: 130px;
+  border: 1px solid var(--divider);
+  border-radius: 8px;
+  padding: 7px 10px;
+  background: var(--bg);
+  color: var(--text);
+}
+.progress {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  margin-top: 14px;
+  font-size: 12px;
+  color: var(--muted-62);
+}
+.progress progress {
+  flex: 1;
+  height: 8px;
+  accent-color: var(--accent);
+}
+@container (max-width:850px) {
+  .withSide {
+    grid-template-columns: 1fr;
+  }
+  .body {
+    padding: 14px;
+  }
+  .metrics {
+    gap: 12px 24px;
+  }
+}
+
+.labels {
+  align-items: center;
+  min-height: 40px;
+  padding: 0 16px;
+  font-size: 12px;
+  color: var(--muted-62);
+  border-bottom: 1px solid var(--divider);
+}
+.table[data-table] .row,
+.table[data-table] .labels {
+  display: grid;
+  grid-template-columns: var(--table-cols);
+  gap: 12px;
+}
+.table[data-table] .row {
+  padding-inline: 16px;
+  font-size: 14px;
+}
+.table[data-table='energy'] {
+  --table-cols: minmax(0, 1.2fr) minmax(0, 1.25fr) minmax(64px, 0.8fr) minmax(44px, 0.45fr);
+}
+.table[data-table='trade'] {
+  --table-cols: minmax(0, 1.6fr) minmax(0, 1fr) minmax(60px, 0.7fr) minmax(64px, 0.75fr) minmax(64px, 0.7fr);
+}
+.table[data-table='invite'] {
+  --table-cols: minmax(0, 1.4fr) minmax(64px, 0.9fr) minmax(0, 1fr) minmax(48px, 0.6fr);
+}
+.table[data-table='reputation'] {
+  --table-cols: minmax(0, 2fr) minmax(60px, 0.8fr) minmax(45px, 0.5fr);
+}
+.table .textLink {
+  color: var(--text);
+  font-weight: 600;
+  justify-content: flex-start;
+  text-align: start;
+}
+.table .textLink:hover,
+.person:hover {
+  color: var(--accent-700);
+}
+.notice {
+  margin: 0 0 14px;
+  border: 1px solid color-mix(in srgb, var(--accent) 20%, var(--divider));
+  background: var(--selected);
+  border-radius: 12px;
+  padding: 12px 16px;
+  font-size: 13px;
+}
+.note {
+  font-size: 12px;
+  color: var(--muted-62);
+  overflow-wrap: anywhere;
+}
+.tag {
+  border-radius: 18px;
+  padding: 3px 8px;
+  background: var(--selected);
+  color: var(--accent-700);
+  font-size: 12px;
+  justify-self: start;
+}
+.person {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  overflow-wrap: anywhere;
+  min-width: 0;
+}
+@container (max-width:650px) {
+  .table[data-table] .labels {
+    display: none;
+  }
+  .table[data-table] .row {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 6px 12px;
+  }
+  .table[data-table] .row > :first-child {
+    flex: 1 1 min(200px, 100%);
+  }
+}
+
+.actions {
+  display: flex;
+  gap: 8px;
+  flex-wrap: wrap;
+  margin-top: 12px;
+}
+.form {
+  display: grid;
+  gap: 12px;
+  color: var(--text);
+}
+.form label {
+  display: grid;
+  gap: 5px;
+  font-size: 13px;
+  font-weight: 600;
+}
+.form input,
+.form textarea,
+.form select {
+  border: 1px solid var(--divider);
+  background: var(--bg);
+  color: var(--text);
+  padding: 8px 10px;
+  border-radius: 7px;
+  font: inherit;
+}
+.form p {
+  margin: 4px 0;
+}
+.breakWord {
+  overflow-wrap: anywhere;
+}
+
+.tradeCard {
+  margin: 14px 0;
+  padding: 16px;
+  border: 1px solid var(--divider);
+  border-radius: 10px;
+  background: var(--card, var(--bg));
+}
+.tradeCard p {
+  font-size: 13px;
+  color: var(--muted-62);
+}
+.form .checkbox {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}

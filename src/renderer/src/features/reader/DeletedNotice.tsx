@@ -21,8 +21,8 @@ export function DeletedNotice({ post, variant = 'reply' }: { post: Post; variant
   const [busy, setBusy] = useState(false)
   const [shown, setShown] = useState(false)
 
-  const byAuthor = !local.deletedHere && post.user_deleted && !post.deleted_at
-  const label = variant === 'topic' ? t('reader.deletedTopic') : byAuthor ? t('reader.deletedByAuthor') : t('reader.deletedReply')
+  const byAuthor = !local.deletedHere && post.user_deleted
+  const label = variant === 'topic' ? t(byAuthor ? 'reader.deletedTopic' : 'reader.unavailable') : byAuthor ? t('reader.deletedByAuthor') : t('reader.deletedReply')
   // Staff get the soft-deleted post in full; everyone else gets an empty body.
   const canPeek = variant === 'reply' && !byAuthor && !local.deletedHere && Boolean(post.cooked)
   const canRecover = Boolean(post.can_recover) || (local.deletedHere && post.can_delete)

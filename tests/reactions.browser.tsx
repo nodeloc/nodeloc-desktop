@@ -1,9 +1,10 @@
-import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
+﻿import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { createRoot } from 'react-dom/client'
 import i18next from 'i18next'
 import { initReactI18next } from 'react-i18next'
-import { MemoryRouter } from 'react-router'
-import { AUTH_STATE_KEY } from '../src/renderer/src/features/account/use-session'
+import type { ApiRequest } from '../src/shared/api'
+import { AUTH_STATE_KEY, CURRENT_USER_KEY } from '../src/renderer/src/features/account/use-session'
+import { useSignInDialog } from '../src/renderer/src/features/account/sign-in-store'
 import { VoteControl } from '../src/renderer/src/features/interactions/VoteControl'
 
 export async function runTests(): Promise<string[]> {
@@ -13,99 +14,128 @@ export async function runTests(): Promise<string[]> {
     if (!condition) throw new Error(name)
     passed.push(name)
   }
-  const until = async (condition: () => boolean): Promise<void> => {
+  const sleep = (ms: number) => new Promise<void>((resolve) => setTimeout(resolve, ms))
+  const until = async (description: string, condition: () => boolean): Promise<void> => {
     const deadline = Date.now() + 4000
     while (!condition()) {
-      if (Date.now() > deadline) throw new Error(`Timed out: ${document.body.textContent}`)
-      await new Promise((resolve) => setTimeout(resolve, 20))
+      if (Date.now() > deadline) throw new Error(`Timed out waiting for ${description}: ${document.body.textContent}`)
+      await sleep(10)
     }
   }
 
-  const requests: Array<{ path: string; query?: Record<string, unknown> }> = []
+  const requests: ApiRequest[] = []
   window.nodeloc = {
     api: {
-      request: async (request: { path: string; query?: Record<string, unknown> }) => {
+      request: async (request: ApiRequest) => {
         requests.push(request)
-        if (request.path === '/emojis.json') {
-          return { ok: true, status: 200, data: { 'smileys_&_emotion': [
-            { name: 'heart', url: '/heart.png' },
-            { name: 'laughing', url: '/laughing.png' },
-            { name: 'tada', url: '/tada.png' },
-            { name: 'thumbsdown', url: '/thumbsdown.png' }
-          ] } }
-        }
-        if (request.path.includes('/reactions-users-list.json')) {
-          const reaction = String(request.query?.reaction_value ?? 'heart')
-          const page = Number(request.query?.page ?? 0)
-          return {
-            ok: true,
-            status: 200,
-            data: {
-              users: page === 0
-                ? [
-                    { id: 1, username: 'alice', name: 'Alice', avatar_template: '', reaction },
-                    { id: 2, username: 'bob', avatar_template: '', reaction }
-                  ]
-                : [{ id: 3, username: 'carol', avatar_template: '', reaction }],
-              total_rows: 3
-            }
-          }
-        }
-        throw new Error(`Unexpected API request: ${request.path}`)
+        const match = /^\/api\/v1\/posts\/(77|78)\/vote$/.exec(request.path)
+        if (!match || request.method !== 'PUT') throw new Error(`Unexpected API request: ${request.path}`)
+        const { value } = request.json as { value: number }
+        const reader = match[1] === '77'
+        return { ok: true, status: 200, data: {
+          upvotes: (reader ? 15 : 0) + Number(value > 0),
+          downvotes: (reader ? 3 : 0) + Number(value < 0),
+          viewer_vote: value
+        } }
       }
     }
   } as unknown as typeof window.nodeloc
 
   const client = new QueryClient({ defaultOptions: { queries: { retry: false, gcTime: Infinity } } })
-  client.setQueryData(AUTH_STATE_KEY, { status: 'signedOut' })
-  client.setQueryData(['site'], { categories: [], vote_upvote_reactions: [], vote_downvote_reactions: [] })
+  const username = 'reader'
+  client.setQueryData(AUTH_STATE_KEY, { status: 'signedIn', username })
+  client.setQueryData([...CURRENT_USER_KEY, username], { id: 5, username })
+  client.setQueryData(['points-balance', username], { balance: 0 })
+  const permissionKey = ['account-permissions', username]
+  client.setQueryData(permissionKey, { permissions: ['votes.down'], limits: {} })
+
   const container = document.createElement('div')
   document.body.append(container)
   const root = createRoot(container)
+  const base = { score: 0, count: 0, direction: 'none' as const, canVoteUp: true, canVoteDown: true }
+  const cases = [
+    { postId: 77, orientation: 'horizontal', score: 12, count: 18 },
+    { postId: 78, orientation: 'vertical', score: 0, count: 0 }
+  ] as const
+  const arrow = (postId: number, side: 'up' | 'down') =>
+    container.querySelector<HTMLButtonElement>(`[data-post="${postId}"] button[aria-label="vote.${side}"]`)!
   try {
     root.render(
       <QueryClientProvider client={client}>
-        <MemoryRouter>
-          <VoteControl
-            postId={77}
-            orientation="horizontal"
-            base={{ score: 42, count: 5, direction: 'none', canVoteUp: true, canVoteDown: true }}
-            reactions={[
-              { id: 'tada', type: 'emoji', count: 3 },
-              { id: 'thumbsdown', type: 'emoji', count: 1 },
-              { id: 'heart', type: 'emoji', count: 9 },
-              { id: 'laughing', type: 'emoji', count: 5 }
-            ]}
-            reactionUsersCount={18}
-          />
-        </MemoryRouter>
+        {cases.map(({ postId, orientation, score, count }) =>
+          <section data-post={postId} key={postId}>
+            <VoteControl postId={postId} orientation={orientation} fromFeed={orientation === 'vertical'} base={{ ...base, score, count }} />
+          </section>)}
+        <section data-post="79"><VoteControl postId={79} authorId={5} base={base} /></section>
+        <section data-post="80"><VoteControl postId={80} base={{ ...base, canVoteUp: false, canVoteDown: false }} /></section>
       </QueryClientProvider>
     )
-    await until(() => Boolean(container.querySelector('[data-reaction-summary]')))
-    const summary = container.querySelector<HTMLButtonElement>('[data-reaction-summary]')!
-    check('Shows the three most-used emoji', Array.from(summary.querySelectorAll('img')).map((img) => img.alt).join(',') === ':heart:,:laughing:,:tada:')
-    check('Hides lower-ranked emoji', !summary.textContent?.includes('thumbsdown') && !summary.querySelector('[alt=":thumbsdown:"]'))
-    const rail = summary.parentElement?.parentElement
-    check('Summary appears after upvote and before the score', rail?.children[1].contains(summary) && rail.children[2].textContent === '42')
+    await until('signed-in vote arrows', () => Boolean(arrow(78, 'down')) && !arrow(78, 'down').disabled)
 
-    summary.click()
-    await until(() => document.body.textContent?.includes('Alice') ?? false)
-    const allRequest = requests.find((request) => request.path.includes('/reactions-users-list.json'))
-    check('Click opens details and requests the web endpoint', allRequest?.query?.page === 0 && allRequest.query.limit === 20 && allRequest.query.reaction_value === undefined)
-    check('Details render users and their reaction', Boolean(document.body.querySelector('a[href="/u/alice"] img[alt=":heart:"]')))
+    for (const { postId, orientation, score } of cases) {
+      const up = arrow(postId, 'up')
+      const down = arrow(postId, 'down')
+      const rail = up.parentElement!
+      const middle = up.nextElementSibling
+      check(`${orientation} shows only the net score (${score}) between the two arrows`,
+        rail.firstElementChild === up && rail.lastElementChild === down && middle?.nextElementSibling === down
+        && middle.textContent === String(score) && middle.children.length === 0 && rail.textContent === String(score))
+      for (const target of [up, down]) {
+        target.dispatchEvent(new PointerEvent('pointerover', { bubbles: true, relatedTarget: document.body }))
+        target.dispatchEvent(new MouseEvent('mouseover', { bubbles: true, relatedTarget: document.body }))
+        await sleep(450)
+        check(`${orientation} hovering ${target.getAttribute('aria-label')} past 350ms opens no picker and makes no API request`,
+          !document.querySelector('[role="menu"], [role="menuitem"], [role="dialog"], [role="tooltip"]')
+          && document.body.querySelectorAll('button').length === 8 && requests.length === 0)
+        target.dispatchEvent(new PointerEvent('pointerout', { bubbles: true, relatedTarget: document.body }))
+        target.dispatchEvent(new MouseEvent('mouseout', { bubbles: true, relatedTarget: document.body }))
+      }
+    }
 
-    document.body.querySelector<HTMLButtonElement>('[data-reaction-filter="thumbsdown"]')!.click()
-    await until(() => requests.some((request) => request.query?.reaction_value === 'thumbsdown'))
-    check('Emoji filter is sent to the server', requests.some((request) => request.query?.reaction_value === 'thumbsdown'))
+    for (const { postId, orientation, score } of cases) {
+      const up = arrow(postId, 'up')
+      const down = arrow(postId, 'down')
+      for (const [side, value] of [['up', 1], ['down', -1], ['down', 0], ['up', 1], ['up', 0]] as const) {
+        const before = requests.length
+        arrow(postId, side).click()
+        await until(`${orientation} ${side} -> ${value}`, () => requests.length === before + 1 && !up.disabled && !down.disabled
+          && up.getAttribute('aria-pressed') === String(value > 0) && down.getAttribute('aria-pressed') === String(value < 0))
+        const request = requests[before]
+        const payload = request.json as Record<string, unknown>
+        check(`${orientation} ${side} sends ${value} to the v1 vote endpoint without emoji and displays ${score + value}`,
+          request.method === 'PUT' && request.path === `/api/v1/posts/${postId}/vote` && !('emoji' in payload)
+          && payload.value === value && payload.from === (orientation === 'vertical' ? 'feed' : undefined)
+          && Object.keys(payload).every(key => key === 'value' || key === 'from')
+          && up.nextElementSibling?.textContent === String(score + value))
+      }
+    }
 
-    const loadMore = Array.from(document.body.querySelectorAll('button')).find((button) => button.textContent?.includes('interactions.reactions.loadMore'))
-    check('More users can be paged', Boolean(loadMore))
-    loadMore!.click()
-    await until(() => requests.some((request) => request.query?.reaction_value === 'thumbsdown' && request.query.page === 1))
-    await until(() => document.body.textContent?.includes('carol') ?? false)
-    check('Next page is appended', document.body.textContent?.includes('carol'))
+    const voteCount = requests.length
+    for (const [postId, reason] of [[79, 'own post'], [80, 'post without voting permission']] as const) {
+      for (const side of ['up', 'down'] as const) {
+        const target = arrow(postId, side)
+        target.click()
+        check(`${reason} disables ${side} and sends no vote`, target.disabled && requests.length === voteCount)
+      }
+    }
+    client.setQueryData(permissionKey, { permissions: [], limits: {} })
+    await until('votes.down revocation', () => arrow(77, 'down').disabled)
+    arrow(77, 'down').click()
+    check('Revoking votes.down disables only the down arrow and sends no vote', !arrow(77, 'up').disabled && requests.length === voteCount)
+
+    client.setQueryData(AUTH_STATE_KEY, { status: 'signedOut' })
+    await until('guest down arrow', () => !arrow(77, 'down').disabled)
+    for (const side of ['up', 'down'] as const) {
+      useSignInDialog.getState().hide()
+      arrow(77, side).click()
+      await until(`guest ${side} sign-in prompt`, () => useSignInDialog.getState().open)
+      check(`Guest ${side} opens sign-in and sends no vote`, requests.length === voteCount)
+      await sleep(0)
+      await until('guest arrows ready', () => !arrow(77, 'up').disabled && !arrow(77, 'down').disabled)
+    }
   } finally {
     root.unmount()
+    useSignInDialog.getState().hide()
     client.clear()
     container.remove()
   }

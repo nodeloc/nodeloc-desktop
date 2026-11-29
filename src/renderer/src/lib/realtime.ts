@@ -1,10 +1,6 @@
 import { useEffect, useRef } from 'react'
 
-/**
- * Receives a MessageBus channel while the component is mounted. The main
- * process holds the single long-poll connection; this only registers
- * interest. `lastId` is read once at subscribe time (-1 = only new messages).
- */
+/** Listens for a v1 event on the main process's shared SSE connection. */
 export function useRealtime(
   channel: string | null | undefined,
   onMessage: (data: unknown, messageId: number) => void,

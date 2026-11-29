@@ -1,6 +1,6 @@
 import type { BasicUser, NodeSummary } from '../../api/types'
 
-/** `CustomFeedSerializer` (plugins/discourse-community). `nodes` only on single-feed responses. */
+/** Feed view shared by the desktop sidebar and the editor. */
 export interface CustomFeedDetail {
   id: number
   name: string
@@ -9,7 +9,7 @@ export interface CustomFeedDetail {
   private: boolean
   show_on_profile: boolean
   color?: string | null
-  /** `/f/{username_lower}/{slug}` */
+  /** Public site URL for this feed. */
   url?: string
   username: string
   node_count: number
@@ -17,27 +17,16 @@ export interface CustomFeedDetail {
   can_edit: boolean
   created_at?: string
   creator?: BasicUser
-  nodes?: NodeSummary[]
-}
-
-/** Show, create, update, copy, add/remove node all answer with the feed. */
-export interface CustomFeedResponse {
-  custom_feed: CustomFeedDetail
-}
-
-/** `GET /custom-feeds/node-search.json?term=` (≤20, nodes only). */
-export interface NodeSearchResponse {
-  nodes: NodeSummary[]
+  nodes?: Array<Pick<NodeSummary, 'slug' | 'name' | 'color' | 'uploaded_logo' | 'uploaded_logo_dark' | 'member_count'>>
 }
 
 export interface CustomFeedInput {
   name: string
   description: string
   private: boolean
-  showOnProfile: boolean
 }
 
-/** Server limits: `CustomFeed::MAX_NAME_LENGTH` and friends, `community_custom_feed_max_nodes` default. */
-export const FEED_NAME_MAX = 50
-export const FEED_DESCRIPTION_MAX = 500
-export const FEED_NODES_MAX = 100
+/** Limits from the native custom feed service, in Unicode code points. */
+export const FEED_NAME_MAX = 30
+export const FEED_DESCRIPTION_MAX = 80
+export const FEED_NODES_MAX = 50

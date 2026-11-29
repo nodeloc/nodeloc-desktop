@@ -8,7 +8,7 @@ export interface RedEnvelopeConfig {
 
 export type RedEnvelopeProblem = 'count' | 'points' | 'balance'
 
-export const RED_ENVELOPE_MAX_COUNT = 100
+export const RED_ENVELOPE_MAX_COUNT = 1000
 /** Each share must average at least this many points (which also covers the 10-point minimum). */
 export const RED_ENVELOPE_MIN_PER_SHARE = 10
 
@@ -17,10 +17,11 @@ export function defaultRedEnvelope(): RedEnvelopeConfig {
 }
 
 function integer(value: string): number {
-  return /^\d+$/.test(value.trim()) ? Number(value.trim()) : Number.NaN
+  const number = Number(value)
+  return /^\d+$/.test(value.trim()) && Number.isSafeInteger(number) ? number : Number.NaN
 }
 
-/** discourse-red-envelope's checks; `balance` is the user's energy when known. */
+/** Check the number of shares and their average against the available energy. */
 export function validateRedEnvelope(config: RedEnvelopeConfig, balance?: number): RedEnvelopeProblem | null {
   const count = integer(config.totalCount)
   if (!(count >= 1 && count <= RED_ENVELOPE_MAX_COUNT)) return 'count'
@@ -30,16 +31,12 @@ export function validateRedEnvelope(config: RedEnvelopeConfig, balance?: number)
   return null
 }
 
-/** Must run after the topic is created and before anyone replies; one envelope per topic. */
+/** Each topic can have one envelope. Replies after it is created can claim a share. */
 export async function createRedEnvelope(topicId: number, config: RedEnvelopeConfig): Promise<void> {
   await apiRequest({
     method: 'POST',
-    path: '/red-envelopes.json',
-    form: [
-      ['topic_id', topicId],
-      ['total_points', integer(config.totalPoints)],
-      ['total_count', integer(config.totalCount)]
-    ],
+    path: `/api/v1/topics/${topicId}/red-envelope`,
+    json: { total: integer(config.totalPoints), count: integer(config.totalCount) },
     priority: 'user'
   })
 }

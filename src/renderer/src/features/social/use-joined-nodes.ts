@@ -4,20 +4,21 @@ import { create } from 'zustand'
 import { apiRequest, isApiErrorKind } from '../../api/client'
 import type { Category, NodeListResponse, NodeSummary } from '../../api/types'
 import { showToast } from '../../components/toast-store'
-import { useAuthState, useIsSignedIn } from '../account/use-session'
+import { useAuthState } from '../account/use-session'
 import { patchNodeEverywhere, restoreSnapshot, snapshotNodeCaches, type CacheSnapshot } from './node-cache'
-import type { JoinRequestResponse, MembershipResponse } from './types'
+import { joinedNodes } from './member-nodes'
+import { referenceCardKey } from '../content/reference-card-key'
 import { useWriteErrorMessage } from './use-write-error'
 
 export const JOINED_NODES_KEY = ['nodes', 'joined'] as const
 
-/** The signed-in user's nodes (`/node/joined.json`). Shared by the node rail and anything else listing them. */
 export function useJoinedNodes() {
-  const signedIn = useIsSignedIn()
+  const client = useQueryClient()
+  const { username, status } = useAuthState()
   return useQuery({
     queryKey: JOINED_NODES_KEY,
-    queryFn: () => apiRequest<NodeListResponse>({ path: '/node/joined.json' }),
-    enabled: signedIn,
+    queryFn: () => joinedNodes(client, username),
+    enabled: status === 'signedIn' && !!username,
     staleTime: 5 * 60_000
   })
 }
@@ -76,17 +77,14 @@ function applyMembership(
  * flips at once and rolls back if the server refuses.
  */
 export function useJoinNode() {
+  const { username } = useAuthState()
   const { t } = useTranslation()
   const queryClient = useQueryClient()
   const writeError = useWriteErrorMessage()
 
-  return useMutation<MembershipResponse, unknown, JoinVariables, { snapshot: CacheSnapshot }>({
+  return useMutation<null, unknown, JoinVariables, { snapshot: CacheSnapshot }>({
     mutationFn: ({ node, join }) =>
-      apiRequest<MembershipResponse>(
-        join
-          ? { method: 'POST', path: `/node/join/${node.id}`, priority: 'user' }
-          : { method: 'DELETE', path: `/node/leave/${node.id}`, priority: 'user' }
-      ),
+      apiRequest<null>({ method: join ? 'PUT' : 'DELETE', path: `/api/v1/nodes/${encodeURIComponent(node.slug)}/membership`, expectedUsername: username, priority: 'user' }),
     onMutate: async ({ node, join }) => {
       await queryClient.cancelQueries({ queryKey: JOINED_NODES_KEY })
       const snapshot = snapshotNodeCaches(queryClient)
@@ -99,13 +97,10 @@ export function useJoinNode() {
       if (context) restoreSnapshot(queryClient, context.snapshot)
       showToast(writeError(error), 'danger')
     },
-    onSuccess: (response, { node, join }) => {
-      const joined = response.joined ?? join
-      const community = response.community?.id === node.id ? response.community : undefined
-      // The server's own count replaces the optimistic guess.
-      applyMembership(queryClient, community ? { ...node, ...community } : node, joined, (count = 0) =>
-        community?.member_count ?? count
-      )
+    onSuccess: (_response, { node, join: joined }) => {
+      void queryClient.invalidateQueries({ queryKey: referenceCardKey(username, 'node', node.slug) })
+      void queryClient.invalidateQueries({ queryKey: ['node-memberships'] })
+      void queryClient.invalidateQueries({ queryKey: ['site'] })
       showToast(t(joined ? 'social.membership.joined' : 'social.membership.left', { name: node.name }), 'success')
       void queryClient.invalidateQueries({ queryKey: ['topic-list', 'feed', 'joined'] })
     }
@@ -141,12 +136,12 @@ export function useRequestJoin() {
   const username = useAuthState().username ?? ''
   const mark = useJoinRequests((state) => state.mark)
 
-  return useMutation<JoinRequestResponse, unknown, RequestJoinVariables>({
+  return useMutation<null, unknown, RequestJoinVariables>({
     mutationFn: ({ node, reason }) =>
-      apiRequest<JoinRequestResponse>({
+      apiRequest<null>({
         method: 'POST',
-        path: `/node/${node.id}/request-join`,
-        form: [['reason', reason]],
+        path: `/api/v1/nodes/${encodeURIComponent(node.slug)}/join-requests`,
+        json: { reason },
         priority: 'user'
       }),
     onSuccess: (_response, { node }) => {

@@ -116,7 +116,7 @@ export function toggleLinePrefix(state: EditState, kind: LinePrefix): EditState 
 
 /**
  * Wraps the selection in a block on its own lines (``` fences, `[spoiler]`,
- * `[reply]`), adding line breaks only where needed.
+ * `[member]`), adding line breaks only where needed.
  */
 export function wrapBlock(state: EditState, open: string, close: string, sample: string): EditState {
   const { value, selectionStart: start, selectionEnd: end } = state
@@ -171,9 +171,10 @@ export function insertOnOwnLine(state: EditState, text: string): EditState {
   return { value: before + inserted + after, selectionStart: caret, selectionEnd: caret }
 }
 
-/** A Discourse quote of another post. */
+/** Cite the original floor using a Markdown blockquote and a link to its permalink. */
 export function quoteBlock(quote: { username: string; postNumber: number; text: string }, topicId: number): string {
-  return `[quote="${quote.username}, post:${quote.postNumber}, topic:${topicId}"]\n${quote.text.trim()}\n[/quote]\n\n`
+  const lines = quote.text.trim().split(/\r?\n/).map(line => '> ' + line)
+  return `> [@${quote.username}](/t/${topicId}#post-${quote.postNumber})\n>\n${lines.join('\n')}\n\n`
 }
 
 /** Appends a block after existing text, separated by a blank line. */

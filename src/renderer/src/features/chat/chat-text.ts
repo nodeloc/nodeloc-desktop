@@ -1,8 +1,16 @@
 import { SITE_ORIGIN } from '@shared/site'
+import { siteAttachmentKind } from '@shared/site-attachment'
 import type { ChatChannel, ChatUpload, ChatUser } from './types'
 
 export function isDirectMessage(channel: Pick<ChatChannel, 'chatable_type'>): boolean {
   return channel.chatable_type === 'DirectMessage'
+}
+
+/** Mentions and unmuted one-to-one messages get a numeric badge. */
+export function priorityUnread(channel: ChatChannel): number {
+  return isDirectMessage(channel) && !channel.current_user_membership?.muted
+    ? Math.max(channel.tracking.unread_count, channel.tracking.mention_count)
+    : channel.tracking.mention_count
 }
 
 /** The other participants of a DM; yourself only when it's a note-to-self. */
@@ -24,7 +32,9 @@ const IMAGE_EXTENSIONS = /^(png|jpe?g|gif|webp|avif|bmp|svg|heic|heif)$/i
 
 export function isImageUpload(upload: ChatUpload): boolean {
   const extension = upload.extension ?? upload.original_filename?.split('.').pop() ?? ''
-  return IMAGE_EXTENSIONS.test(extension) || Boolean(upload.width && upload.height)
+  if (IMAGE_EXTENSIONS.test(extension) || Boolean(upload.width && upload.height)) return true
+  const url = URL.parse(upload.url, SITE_ORIGIN)
+  return Boolean(url && siteAttachmentKind(url) === 'image')
 }
 
 const ESCAPES: Record<string, string> = { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }
@@ -47,9 +57,10 @@ export function htmlToText(html: string): string {
 }
 
 /** The forum URL of a channel or message, for "copy link". */
-export function chatUrl(channel: Pick<ChatChannel, 'id' | 'slug'>, messageId?: number): string {
-  const base = `${SITE_ORIGIN}/chat/c/${encodeURIComponent(channel.slug || '-')}/${channel.id}`
-  return messageId ? `${base}/${messageId}` : base
+export function chatUrl(channel: Pick<ChatChannel, 'id' | 'slug' | 'peer'>): string {
+  if (channel.peer) return SITE_ORIGIN + '/chat/u/' + encodeURIComponent(channel.peer)
+  if (channel.slug) return SITE_ORIGIN + '/chat/c/' + encodeURIComponent(channel.slug)
+  return SITE_ORIGIN + '/chat/g/' + channel.id
 }
 
 export function isSameDay(a: Date, b: Date): boolean {

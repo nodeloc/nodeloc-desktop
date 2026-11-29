@@ -1,0 +1,96 @@
+.row {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 12px 18px;
+  min-height: 60px;
+  border-bottom: 1px solid var(--divider);
+  color: var(--text);
+}
+.copy {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  min-width: 0;
+  gap: 3px;
+}
+.copy a,
+.copy strong {
+  color: var(--text);
+  font-size: 14px;
+  font-weight: 700;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.copy small,
+.summary {
+  font-size: 12px;
+  color: var(--muted-62);
+}
+.section {
+  background: var(--surface);
+  padding: 7px 18px;
+  color: var(--muted-62);
+  font-size: 12px;
+  font-weight: 700;
+}
+.action {
+  border: 1px solid var(--divider);
+  border-radius: 14px;
+  background: var(--bg);
+  color: var(--text);
+  padding: 4px 9px;
+  white-space: nowrap;
+  font-size: 13px;
+}
+.action:hover {
+  background: var(--surface);
+}
+.symbol {
+  display: grid;
+  place-items: center;
+  width: 34px;
+  height: 38px;
+  flex: none;
+  border-radius: 8px;
+  background: var(--selected);
+  color: var(--accent);
+}
+.footer,
+.state {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 10px;
+  padding: 20px;
+  color: var(--muted-62);
+  font-size: 13px;
+}
+.undo {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  padding: 6px;
+  background: var(--selected);
+}
+@container (max-width:620px) {
+  .headerTools {
+    flex-wrap: wrap;
+  }
+  .row {
+    padding-inline: 10px;
+    gap: 8px;
+  }
+}
+
+.personLink {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  width: 100%;
+  color: var(--text);
+  font-weight: 600;
+  text-decoration: none;
+}

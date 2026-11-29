@@ -17,9 +17,8 @@ export type ToolbarAction =
   | 'bulletList'
   | 'numberedList'
   | 'spoiler'
-  | 'hiddenReply'
   | 'hiddenLogin'
-  | 'hiddenPay'
+  | 'hiddenMember'
 
 export type EditorMode = 'write' | 'preview'
 
@@ -44,18 +43,19 @@ const GROUPS: Array<Array<{ action: ToolbarAction; icon: ReactNode }>> = [
   [{ action: 'spoiler', icon: <EyeOff /> }]
 ]
 
-/** discourse-permission's hidden-content tags. */
-const HIDDEN_ACTIONS: readonly ToolbarAction[] = ['hiddenReply', 'hiddenLogin', 'hiddenPay']
+/** Content restricted to signed-in readers or members of the topic’s node. */
+const HIDDEN_ACTIONS: readonly ToolbarAction[] = ['hiddenLogin', 'hiddenMember']
 
 interface EditorToolbarProps {
   mode: EditorMode
   onModeChange: (mode: EditorMode) => void
   onAction: (action: ToolbarAction) => void
   onUpload: () => void
+  postTools: boolean
   onInsertPoll: () => void
 }
 
-export function EditorToolbar({ mode, onModeChange, onAction, onUpload, onInsertPoll }: EditorToolbarProps): React.JSX.Element {
+export function EditorToolbar({ mode, onModeChange, onAction, onUpload, onInsertPoll, postTools }: EditorToolbarProps): React.JSX.Element {
   const { t } = useTranslation()
   const previewing = mode === 'preview'
 
@@ -84,7 +84,7 @@ export function EditorToolbar({ mode, onModeChange, onAction, onUpload, onInsert
       ))}
 
       <div className={styles.toolGroup}>
-        <DropdownMenu
+        {postTools && <DropdownMenu
           align="start"
           trigger={({ open, toggle }) => (
             <IconButton size="sm" label={t('composer.editor.hidden')} aria-expanded={open} disabled={previewing} onClick={toggle}>
@@ -96,10 +96,10 @@ export function EditorToolbar({ mode, onModeChange, onAction, onUpload, onInsert
             label: t(`composer.editor.${action}`),
             onSelect: () => onAction(action)
           }))}
-        />
-        <IconButton size="sm" label={t('composer.editor.poll')} disabled={previewing} onClick={onInsertPoll}>
+        />}
+        {postTools && <IconButton size="sm" label={t('composer.editor.poll')} disabled={previewing} onClick={onInsertPoll}>
           <ChartColumn />
-        </IconButton>
+        </IconButton>}
         <IconButton size="sm" label={t('composer.editor.upload')} onClick={onUpload}>
           <Paperclip />
         </IconButton>

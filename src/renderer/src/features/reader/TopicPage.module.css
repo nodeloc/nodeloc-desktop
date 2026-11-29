@@ -57,7 +57,7 @@
   border: 0;
   border-radius: var(--radius-pill);
   background: var(--accent);
-  color: #ffffff;
+  color: var(--on-accent);
   font-size: 13px;
   font-weight: 500;
   box-shadow: 0 4px 12px rgb(0 0 0 / 0.18);
@@ -71,3 +71,11 @@
   pointer-events: none;
   transition: opacity var(--duration-quick) var(--ease-standard);
 }
+
+.gone { max-width: 460px; margin: 90px auto 0; padding: 0 18px; text-align: center; }
+.goneIcon { display: inline-grid; place-items: center; width: 72px; height: 72px; border-radius: 24px; color: var(--muted-62); background: var(--surface); }
+.goneIcon svg { width: 28px; height: 28px; }
+.gone h1 { margin: 16px 0 6px; font-size: 20px; }
+.gone p { margin: 0; font-size: 14px; color: var(--muted-62); }
+.gone > div { display: flex; gap: 8px; justify-content: center; margin: 18px 0; }
+.gone button { border-radius: 18px; }

@@ -1,96 +1,88 @@
-import { useInfiniteQuery, useQuery } from '@tanstack/react-query'
-import { apiRequest } from '../../api/client'
-import type {
-  NestedChildrenResponse,
-  NestedContextResponse,
-  NestedSort,
-  NestedTopicResponse,
-  Post,
-  TopicResponse
-} from '../../api/types'
+import { useInfiniteQuery, useQuery, useQueryClient } from '@tanstack/react-query'
+import { ApiException, apiRequest } from '../../api/client'
+import { siteQuery } from '../../api/site'
+import { topicItem, type ApiTopic } from '../../api/v1-topics'
+import type { NestedSort } from '../../api/types'
+import { useAuthState } from '../account/use-session'
+import { memberNodeQuery } from '../social/member-nodes'
+import { getNumber, readPost, readTopic, readView, threadRoots, topicExtras, type ThreadPage } from './v1-topic'
 
-/** The nested endpoints accept any slug; the id is what matters. */
-const SLUG = 'topic'
-
-/** A nested URL can redirect to the chronological endpoint for private messages. */
-export function isFlatTopicResponse(
-  response: NestedTopicResponse | NestedContextResponse | TopicResponse | undefined
-): response is TopicResponse {
-  return response !== undefined && 'post_stream' in response
+function wireSort(sort: NestedSort | null) {
+  return sort === 'hot' ? 'controversial' : sort === 'top' || sort === null ? 'best' : sort
 }
 
-export function useNestedTopic(topicId: number, sort: NestedSort | null, enabled = true) {
-  return useInfiniteQuery({
-    queryKey: ['topic', topicId, 'nested', sort ?? 'default'],
-    initialPageParam: 0,
-    queryFn: ({ pageParam }) =>
-      apiRequest<NestedTopicResponse | TopicResponse>({
-        path: `/n/${SLUG}/${topicId}.json`,
-        query: { sort: sort ?? undefined, page: pageParam > 0 ? pageParam : undefined },
-        priority: 'user'
-      }),
-    // `has_more_roots` arrives as a boolean or as 0/1.
-    getNextPageParam: (lastPage, _pages, lastPageParam) =>
-      (!isFlatTopicResponse(lastPage) && lastPage.has_more_roots ? lastPageParam + 1 : undefined),
-    // Changing the sort keeps the current thread on screen until the new order arrives,
-    // so only the replies refresh. Never carries data over from another topic.
-    placeholderData: (previous, previousQuery) => (previousQuery?.queryKey[1] === topicId ? previous : undefined),
-    enabled,
-    staleTime: 60_000
+function useReadHeader(topicId: number) {
+  const queryClient = useQueryClient()
+  const { username } = useAuthState()
+  return () => queryClient.fetchQuery({
+    queryKey: ['topic', topicId, 'header'], staleTime: 60_000,
+    queryFn: async () => {
+      const [detail, site] = await Promise.all([readTopic(topicId, 0, 1), queryClient.ensureQueryData(siteQuery)])
+      if (username) void queryClient.invalidateQueries({ queryKey: memberNodeQuery(username).queryKey })
+      const categoryId = site.categories.find((n) => n.slug === detail.topic.node_slug)?.id ?? 0
+      const topic = readView(detail, categoryId)
+      const raw = detail.posts.find((post) => post.post_number === 1)
+      if (!raw) throw new ApiException({ kind: 'notFound', status: 404 })
+      const op_post = readPost(topicId, raw, username)
+      topic.details.can_edit = op_post.can_edit
+      topic.user_id = op_post.user_id
+      await topicExtras(topic, op_post, detail)
+      return { topic, op_post }
+    }
   })
 }
 
-/** The ancestors and direct thread of one reply, for deep links to a post number. */
-export function useTopicContext(topicId: number, postNumber: number) {
+export function useRelatedTopics(topicId: number, enabled: boolean) {
   return useQuery({
-    queryKey: ['topic', topicId, 'context', postNumber],
-    queryFn: () =>
-      apiRequest<NestedContextResponse | TopicResponse>({ path: `/n/${SLUG}/${topicId}/${postNumber}.json`, priority: 'user' }),
-    staleTime: 60_000,
-    retry: false
+    queryKey: ['topic', topicId, 'related'], enabled, staleTime: 60_000,
+    queryFn: async () => (await apiRequest<{ topics: ApiTopic[] }>({
+      path: '/api/v1/topics/' + topicId + '/related', query: { kind: 'similar' }, priority: 'background'
+    })).topics.map((topic) => topicItem(topic))
   })
 }
 
-export function fetchChildren(topicId: number, postNumber: number, sort: NestedSort | null, page: number, depth: number) {
-  return apiRequest<NestedChildrenResponse>({
-    path: `/n/${SLUG}/${topicId}/children/${postNumber}.json`,
-    query: { sort: sort ?? undefined, page: page > 0 ? page : undefined, depth },
-    priority: 'user'
-  })
-}
-
-const FLAT_CHUNK = 20
-
-/**
- * Chronological reader for topics without a nested view (private messages,
- * or when the nested endpoint isn't available): the first page comes with
- * the topic, the rest is fetched by post id from its stream.
- */
-export function useFlatTopic(topicId: number, enabled = true, initialData?: TopicResponse) {
-  const first = useQuery({
-    queryKey: ['topic', topicId, 'flat'],
-    queryFn: () => apiRequest<TopicResponse>({ path: `/t/${topicId}.json`, priority: 'user' }),
-    enabled,
-    initialData,
+export function useNestedTopic(topicId: number, sort: NestedSort | null) {
+  const header = useReadHeader(topicId)
+  const { username } = useAuthState()
+  return useInfiniteQuery({
+    queryKey: ['topic', topicId, 'nested', sort ?? 'default'], initialPageParam: 0,
+    queryFn: async ({ pageParam }) => {
+      const [first, page] = await Promise.all([
+        pageParam === 0 ? header() : undefined,
+        apiRequest<ThreadPage>({ path: '/api/v1/topics/' + topicId + '/thread', query: { sort: wireSort(sort), offset: pageParam }, priority: 'user' })
+      ])
+      return { ...first, roots: threadRoots(topicId, page, username), next: page.next_offset }
+    },
+    getNextPageParam: (page) => page.next,
+    placeholderData: (previous, query) => query?.queryKey[1] === topicId ? previous : undefined,
     staleTime: 60_000
   })
+}
 
-  const loaded = new Set(first.data?.post_stream.posts.map((post) => post.id) ?? [])
-  const remaining = first.data?.post_stream.stream.filter((id) => !loaded.has(id)) ?? []
-
-  const more = useInfiniteQuery({
-    queryKey: ['topic', topicId, 'flat-more', remaining.length],
-    initialPageParam: 0,
-    queryFn: ({ pageParam }) =>
-      apiRequest<{ post_stream: { posts: Post[] } }>({
-        path: `/t/${topicId}/posts.json`,
-        query: { 'post_ids[]': remaining.slice(pageParam, pageParam + FLAT_CHUNK) },
-        priority: 'user'
-      }),
-    getNextPageParam: (_lastPage, _pages, lastPageParam) =>
-      lastPageParam + FLAT_CHUNK < remaining.length ? lastPageParam + FLAT_CHUNK : undefined,
-    enabled: false
+export function useTopicContext(topicId: number, number: number) {
+  const header = useReadHeader(topicId)
+  const { username } = useAuthState()
+  return useQuery({
+    queryKey: ['topic', topicId, 'context', number], staleTime: 60_000, retry: false,
+    queryFn: async () => {
+      const [first, target_post] = await Promise.all([header(), getNumber(topicId, number, username)])
+      const ancestors = []
+      let parent = target_post.reply_to_post_number
+      let child = number
+      while (parent != null && parent > 1 && parent < child && ancestors.length < 12) {
+        const ancestor = await getNumber(topicId, parent, username)
+        ancestors.unshift(ancestor)
+        child = parent
+        parent = ancestor.reply_to_post_number
+      }
+      return { ...first, target_post, ancestor_chain: ancestors }
+    }
   })
+}
 
-  return { first, more, hasRemaining: remaining.length > 0 }
+export async function fetchChildren(topicId: number, number: number, after: number, username?: string) {
+  const page = await apiRequest<ThreadPage>({
+    path: '/api/v1/topics/' + topicId + '/thread', query: { parent: number, after }, priority: 'user'
+  })
+  return { children: threadRoots(topicId, page, username).find((post) => post.post_number === number)?.children ?? [], next: page.next_after ?? null }
 }

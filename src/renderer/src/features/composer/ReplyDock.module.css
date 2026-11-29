@@ -126,3 +126,14 @@
     transform: translateY(12px);
   }
 }
+
+.quick { flex: none; margin: 6px 20px 16px; }
+.quickField { display: flex; align-items: center; gap: 6px; min-height: 44px; border: 1px solid var(--divider); border-radius: 12px; padding: 4px 6px 4px 12px; background: var(--surface); }
+.quickField:has(> textarea:focus) { border-color: var(--focus-border); }
+.quickField textarea { --field-focus-indicator: none; }
+.quickField textarea { flex: 1; field-sizing: content; max-height: 90px; min-width: 0; resize: none; border: 0; outline: none; background: transparent; color: var(--text); font: inherit; }
+.quickField > button { display: grid; place-items: center; width: 32px; height: 32px; border: 0; border-radius: 16px; background: transparent; color: var(--muted-62); }
+.quickField svg { width: 16px; height: 16px; }
+.quickField > button:last-child { background: var(--accent); color: var(--on-accent); }
+.quickField button:disabled { opacity: .5; }
+.quick p { margin: 4px 0 0; font-size: 12px; color: var(--danger); }

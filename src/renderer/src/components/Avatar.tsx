@@ -11,12 +11,12 @@ interface AvatarProps {
   className?: string
 }
 
-/** Round avatar that falls back to the first letter on a two-variant palette, as on iOS. */
+/** Round avatar with the same username-based fallback as the website. */
 export function Avatar({ template, username, size = 32, className }: AvatarProps): React.JSX.Element {
-  const [failed, setFailed] = useState(false)
+  const [failed, setFailed] = useState<string>()
   const dimensions = { width: size, height: size }
 
-  if (template && !failed) {
+  if (template && template !== failed) {
     return (
       <img
         className={cx(styles.avatar, className)}
@@ -25,7 +25,7 @@ export function Avatar({ template, username, size = 32, className }: AvatarProps
         alt=""
         loading="lazy"
         draggable={false}
-        onError={() => setFailed(true)}
+        onError={() => setFailed(template)}
       />
     )
   }
@@ -33,18 +33,19 @@ export function Avatar({ template, username, size = 32, className }: AvatarProps
   return (
     <span
       className={cx(styles.avatar, styles.fallback, className)}
-      data-variant={paletteVariant(username)}
-      style={{ ...dimensions, fontSize: Math.round(size * 0.45) }}
+      style={{ ...dimensions, backgroundColor: avatarTint(username), fontSize: Math.round(size * 0.45) }}
       aria-hidden="true"
     >
-      {username.charAt(0).toUpperCase()}
+      {(Array.from(username)[0] ?? '?').toUpperCase()}
     </span>
   )
 }
 
-/** Stable per username; FNV-1a so similar names don't all land on one colour. */
-function paletteVariant(username: string): 0 | 1 {
+const tints = ['#007A52', '#0E7490', '#92400E', '#6D28D9', '#334155', '#B4380F',
+  '#166534', '#9D174D', '#0F766E', '#A16207', '#3F6212', '#5B21B6']
+
+function avatarTint(username: string): string {
   let hash = 0x811c9dc5
-  for (const char of username) hash = Math.imul(hash ^ char.codePointAt(0)!, 0x01000193)
-  return ((hash >>> 0) % 2) as 0 | 1
+  for (const byte of new TextEncoder().encode(username)) hash = Math.imul(hash ^ byte, 0x01000193)
+  return tints[(hash >>> 0) % tints.length]
 }

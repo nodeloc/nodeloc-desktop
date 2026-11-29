@@ -70,6 +70,8 @@ try {
     $buildConfig = $buildConfig -replace '#define APP_VERSION_MAJOR\s+\d+', "#define APP_VERSION_MAJOR   $($versionParts[0])"
     $buildConfig = $buildConfig -replace '#define APP_VERSION_MINOR\s+\d+', "#define APP_VERSION_MINOR   $($versionParts[1])"
     $buildConfig = $buildConfig -replace '#define APP_VERSION_BUILD\s+\d+', "#define APP_VERSION_BUILD   $($versionParts[2])"
+    # rc.exe needs a single literal for the string fields in the Windows version resource.
+    $buildConfig = $buildConfig -replace '#define APP_VERSION[ \t]+L"[^"]*"', ('#define APP_VERSION        L"{0}.0"' -f $version)
     [System.IO.File]::WriteAllText($configPath, $buildConfig, $utf8Bom)
 
     New-InvoxResourceArchive -ResourceRoot (Join-Path $invoxRoot 'Uninstaller\Res')

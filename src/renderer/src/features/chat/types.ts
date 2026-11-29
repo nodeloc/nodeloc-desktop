@@ -1,8 +1,4 @@
-/**
- * Discourse chat plugin shapes (`plugins/chat` serializers). Only fields the
- * app reads are listed; most are optional because serializers drop them for
- * DMs, threads or older plugin versions.
- */
+/** View models for the channel list and conversation timeline. */
 
 export interface ChatUser {
   id: number
@@ -34,6 +30,11 @@ export interface ChatChannelTracking {
 }
 
 export interface ChatChannel {
+  peer?: string
+  staffOnly?: boolean
+  sourceName?: string
+  sourceDescription?: string
+  groupOwner?: boolean
   id: number
   title: string
   slug?: string
@@ -66,42 +67,10 @@ export interface ChatChannel {
   tracking: ChatChannelTracking
 }
 
-export type RawChatChannel = Omit<ChatChannel, 'tracking'>
-
-export interface ChatThreadTracking {
-  channel_id?: number
-  unread_count: number
-  mention_count: number
-  watched_threads_unread_count?: number
-}
-
-/** `GET /chat/api/me/channels`. */
-export interface MyChannelsResponse {
-  public_channels?: RawChatChannel[]
-  direct_message_channels?: RawChatChannel[]
-  tracking?: {
-    channel_tracking?: Record<string, ChatChannelTracking>
-    thread_tracking?: Record<string, ChatThreadTracking>
-  }
-  meta?: {
-    message_bus_last_ids?: {
-      channel_metadata?: number
-      channel_edits?: number
-      channel_status?: number
-      new_channel?: number
-      user_tracking_state?: number
-    }
-  }
-}
-
-/** What the channels query holds: tracking merged into each channel. */
 export interface ChatChannelsData {
   publicChannels: ChatChannel[]
   directChannels: ChatChannel[]
-  busIds: {
-    newChannel: number
-    userTrackingState: number
-  }
+  unreadTotal: number
 }
 
 export interface ChatUpload {
@@ -134,7 +103,10 @@ export interface ChatThreadPreview {
   last_reply_user?: ChatUser | null
 }
 
+export interface ChatSystemEvent { type: string; users?: Array<{ username: string; me?: boolean }>; name?: string }
 export interface ChatMessage {
+  event?: ChatSystemEvent
+  from_me?: boolean
   id: number
   message: string
   cooked: string
@@ -168,70 +140,15 @@ export interface TimelineMessage extends ChatMessage {
 export interface MessagesResponse {
   messages: ChatMessage[]
   meta?: {
+    last_read_id?: number
     target_message_id?: number | null
     can_load_more_past?: boolean
     can_load_more_future?: boolean
   }
 }
 
-export interface ChatThread {
-  id: number
-  title?: string | null
-  channel_id?: number
-  original_message?: ChatMessage | null
-  original_message_user?: ChatUser | null
-  preview?: ChatThreadPreview | null
-  reply_count?: number
-  last_message_id?: number
-}
-
-export interface ThreadsResponse {
-  threads: ChatThread[]
-  meta?: { load_more_url?: string | null }
-}
-
 export interface SendMessageResponse {
-  success?: string
-  message_id?: number
-}
-
-/**
- * Payloads on `/chat/{channelId}` and `/chat/{channelId}/thread/{threadId}`.
- * Unknown `type`s are treated as a signal to refetch.
- */
-export interface ChatRealtimeEvent {
-  type: string
-  chat_message?: Partial<ChatMessage> & { id: number }
-  staged_id?: string | null
-  deleted_id?: number
-  deleted_ids?: number[]
-  deleted_at?: string
-  action?: 'add' | 'remove'
-  user?: { id: number; username: string }
-  emoji?: string
-  chat_message_id?: number
-  thread_id?: number
-  original_message_id?: number
-  preview?: ChatThreadPreview
-}
-
-/** `/chat/{channelId}/new-messages`. */
-export interface NewMessagePayload {
-  channel_id?: number
-  message_id: number
-  user_id?: number
-  username?: string
-  thread_id?: number | null
-}
-
-/** `/chat/user-tracking-state/{userId}`. */
-export interface UserTrackingPayload {
-  channel_id: number
-  unread_count?: number
-  mention_count?: number
-  watched_threads_unread_count?: number
-  last_read_message_id?: number
-  thread_id?: number | null
+  message: ChatMessage
 }
 
 export interface UserSearchResult {

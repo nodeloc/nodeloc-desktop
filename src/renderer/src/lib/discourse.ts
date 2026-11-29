@@ -18,6 +18,6 @@ export function avatarUrl(template: string, displaySize: number): string {
 }
 
 export function topicUrl(topic: { id: number; slug: string }, postNumber?: number): string {
-  const base = `${SITE_ORIGIN}/t/${topic.slug}/${topic.id}`
-  return postNumber ? `${base}/${postNumber}` : base
+  const base = `${SITE_ORIGIN}/t/${topic.id}`
+  return postNumber ? `${base}?post=${postNumber}` : base
 }

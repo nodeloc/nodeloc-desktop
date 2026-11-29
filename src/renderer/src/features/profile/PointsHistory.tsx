@@ -3,12 +3,11 @@ import { useTranslation } from 'react-i18next'
 import { EmptyState } from '../../components/EmptyState'
 import { formatRelativeTime } from '../../lib/format'
 import styles from './PointsHistory.module.css'
-import { htmlToText } from './profile-text'
 import { LoadMoreFooter, RowsSkeleton, TabError } from './TabStates'
 import type { PointsEntry } from './types'
 import { usePointsHistory } from './use-profile'
 
-/** Energy ledger (discourse-points-service). The server only shows it to signed-in users. */
+/** The authenticated user's energy ledger. */
 export function PointsHistory({ username }: { username: string }): React.JSX.Element {
   const { t } = useTranslation()
   const history = usePointsHistory(username)
@@ -21,8 +20,8 @@ export function PointsHistory({ username }: { username: string }): React.JSX.Ele
 
   return (
     <div className={styles.list}>
-      {history.entries.map((entry, index) => (
-        <PointsRow key={`${entry.created_at}-${index}`} entry={entry} />
+      {history.entries.map((entry) => (
+        <PointsRow key={entry.id} entry={entry} />
       ))}
       <LoadMoreFooter
         hasNextPage={history.hasNextPage}
@@ -36,11 +35,10 @@ export function PointsHistory({ username }: { username: string }): React.JSX.Ele
 
 function PointsRow({ entry }: { entry: PointsEntry }): React.JSX.Element {
   const { i18n } = useTranslation()
-  // The server's `is_positive` is `points > 0`, so a zero entry would read as a loss.
-  const tone = entry.points > 0 ? 'positive' : entry.points < 0 ? 'negative' : 'neutral'
-  const sign = entry.points > 0 ? '+' : entry.points < 0 ? '−' : ''
-  const amount = new Intl.NumberFormat(i18n.language).format(Math.abs(entry.points))
-  const timestamp = entry.created_at || entry.date
+  const tone = entry.amount > 0 ? 'positive' : entry.amount < 0 ? 'negative' : 'neutral'
+  const sign = entry.amount > 0 ? '+' : entry.amount < 0 ? '−' : ''
+  const amount = new Intl.NumberFormat(i18n.language).format(Math.abs(entry.amount))
+  const timestamp = entry.created_at
 
   return (
     <div className={styles.row}>
@@ -48,7 +46,7 @@ function PointsRow({ entry }: { entry: PointsEntry }): React.JSX.Element {
         <Zap fill="currentColor" />
       </span>
       <div className={styles.body}>
-        <p className={styles.description}>{htmlToText(entry.description)}</p>
+        <p className={styles.description}>{entry.memo || entry.ref?.label || entry.kind}</p>
         {timestamp && (
           <time dateTime={timestamp} title={new Date(timestamp).toLocaleString(i18n.language)}>
             {formatRelativeTime(timestamp, i18n.language)}

@@ -14,7 +14,8 @@ export default defineMessages({
       resize: '拖动调整高度，双击恢复'
     },
     topic: {
-      title: '发布新主题',
+      title: '发帖',
+      type: '类型', standard: '普通', poll: '投票', bodyLabel: '正文',
       node: '节点',
       titleLabel: '标题',
       titlePlaceholder: '用一句话说明你的主题',
@@ -34,8 +35,10 @@ export default defineMessages({
       loading: '正在加载节点…'
     },
     enqueued: '已提交，审核通过后显示',
-    enqueuedExtras: '已提交审核。帖子审核通过前无法附加抽奖或红包。',
+    enqueuedExtras: '已提交审核。帖子审核通过前无法附加抽奖、红包或交易。',
     emptyBody: '内容不能为空',
+    bodyTooShort: '正文至少需要 {{count}} 个字符',
+    titleTooLong: '标题不能超过 {{count}} 个字符',
     bodyTooLong: '内容不能超过 {{count}} 个字',
     extrasInvalid: '请检查抽奖或红包设置',
     waitUploads: '请等待文件上传完成',
@@ -54,7 +57,6 @@ export default defineMessages({
       write: '编辑',
       preview: '预览',
       previewEmpty: '没有可预览的内容',
-      previewNote: '预览仅供参考，以发布后的效果为准',
       bold: '粗体（Ctrl+B）',
       italic: '斜体（Ctrl+I）',
       strikethrough: '删除线',
@@ -67,9 +69,10 @@ export default defineMessages({
       numberedList: '有序列表',
       spoiler: '剧透',
       hidden: '隐藏内容',
-      hiddenReply: '回复后可见',
+      hiddenMember: '节点成员可见',
       hiddenLogin: '登录后可见',
-      hiddenPay: '付费可见（需站点开启）',
+      legacyVisibility: '旧的付费、回复或赞同可见标签会公开其中的内容。发布前可改用登录可见或节点成员可见。',
+      confirmLegacy: '这些旧标签里的内容会对帖子读者公开。继续发布？',
       poll: '插入投票',
       upload: '上传文件',
       dropHint: '松开以上传文件',
@@ -97,6 +100,12 @@ export default defineMessages({
       failedToast: '{{name}} 上传失败：{{message}}',
       retry: '重试',
       dismiss: '移除'
+    },
+    topicPoll: {
+      options: '投票选项', option: '选项 {{n}}', remove: '删除选项 {{n}}', add: '添加选项', mode: '选择方式',
+      duration: '投票结束时间', days: '{{n}} 天', custom: '自定义', closeLabel: '结束时间', closeLimit: '（最远 90 天后）',
+      date: '选择日期', time: '选择时间', ends: '投票将于 {{time}} 结束', openEnded: '不限时',
+      bodyPlaceholder: '补充说明这次投票（可选）', invalidClose: '请选择从现在起 90 天内的结束日期和时间'
     },
     poll: {
       title: '插入投票',
@@ -132,6 +141,8 @@ export default defineMessages({
       permissionHint: '创建投票需要达到站点要求的信任等级（默认 1 级）。',
       errors: {
         tooFewOptions: '至少需要 2 个选项',
+        optionLength: '每个选项最多 100 个字符',
+        tooManyPolls: '每篇帖子最多 3 个投票',
         tooManyOptions: '最多只能有 {{count}} 个选项',
         duplicate: '选项不能重复',
         minMax: '最少/最多可选数量不合理：最少 ≥ 1、不大于最多，且少于选项数',
@@ -143,8 +154,9 @@ export default defineMessages({
       label: '阅读权限',
       everyone: '所有人可见',
       level0: '注册用户可见',
-      level: '信任等级 {{level}} 及以上可见'
+      level: '{{tier}}及以上可见'
     },
+    tiers: { 0: '青铜', 1: '白银', 2: '黄金', 3: '铂金', 4: '钻石', 5: '王者', 6: '无双', 7: '荣耀', 8: '传奇' },
     lottery: {
       title: '抽奖',
       add: '添加抽奖',
@@ -157,24 +169,24 @@ export default defineMessages({
       minTickets: '每人最少票数',
       maxTickets: '每人最多票数',
       minTrustLevel: '参与门槛',
-      trustLevel: '信任等级 {{level}}',
+      anyTier: '不限段位',
       levels: '奖项',
       levelName: '奖项名称，如 一等奖',
       prize: '奖品',
       quantity: '名额',
       addLevel: '添加奖项',
       removeLevel: '删除奖项',
-      hint: '每张票消耗参与者 1 能量；参与前需先回复本主题。',
-      capHint: '最少参与人数不能超过 {{cap}}。',
+      hint: '每张票 1 能量。开奖后票款归发起人，参与人数不足时退还票款。',
       errors: {
+        unavailable: '当前无法在该主题发起抽奖，请移除抽奖后发布',
+        title: '请填写 1–100 字的抽奖名称，留空时使用主题标题',
         drawAt: '开奖时间需在未来 30 天以内',
-        participants: '最少参与人数需 ≥ 1，并小于最多参与人数（不限时填 0）',
-        cap: '最少参与人数不能超过 {{cap}}',
-        tickets: '每人最少票数需 ≥ 1，且不大于最多票数',
-        trustLevel: '参与门槛需在 0–4 级之间',
-        levels: '至少需要一个奖项',
-        level: '请完整填写每个奖项的名称、奖品和名额',
-        banned: '奖品不能包含现金、红包、实物等违禁内容（“{{word}}”）'
+        participants: '最少参与人数至少为 1，最多人数可等于或大于最少人数，不限时填 0',
+        tickets: '每人票数须在 1–100000 之间，上限不能低于下限',
+        trustLevel: '请选择有效的参与段位（0–8）',
+        levels: '请设置 1–20 个奖项',
+        level: '每个奖项需填写名称（1–50 字）和奖品（1–200 字）',
+        winners: '每个奖项的名额须在 1–1000 之间'
       }
     },
     redEnvelope: {
@@ -183,10 +195,11 @@ export default defineMessages({
       remove: '移除红包',
       totalPoints: '总能量',
       totalCount: '红包个数',
-      hint: '随机分配，每个红包平均不少于 10 能量；主题发布后自动创建，回复者自动领取。',
+      hint: '每个红包平均至少 10 能量。回复者每人自动领取一份随机金额，30 天后退回剩余能量。',
       balance: '当前余额 {{points}} 能量。',
       errors: {
-        count: '红包个数需在 1–100 之间',
+        count: '红包个数须在 1–1000 之间',
+        unavailable: '当前无法在该主题添加红包，请移除红包后发布',
         points: '总能量需不少于 红包个数 × 10',
         balance: '能量余额不足'
       }
@@ -195,6 +208,7 @@ export default defineMessages({
       title: '编辑 #{{number}}',
       titleFirst: '编辑主题',
       reason: '编辑原因（可选）',
+      reasonTooLong: '编辑原因不能超过 200 个字符',
       save: '保存修改',
       saving: '保存中…',
       saved: '修改已保存',
@@ -214,7 +228,7 @@ export default defineMessages({
       recipientsRequired: '请至少添加一位收件人',
       removeRecipient: '移除 {{name}}',
       titleLabel: '标题',
-      titlePlaceholder: '私信标题',
+      titlePlaceholder: '标题（可选）',
       titleTooShort: '标题至少需要 {{count}} 个字',
       bodyPlaceholder: '私信内容，支持 Markdown',
       send: '发送',
@@ -222,6 +236,8 @@ export default defineMessages({
       sent: '私信已发送'
     },
     tags: {
+      min: '该节点至少需要 {{count}} 个标签',
+      restricted: '请选择该节点允许的标签',
       label: '标签',
       placeholder: '搜索或添加标签',
       remove: '移除标签 {{name}}',
@@ -243,10 +259,12 @@ export default defineMessages({
     followUp: {
       title: '主题已发布，附加内容未完成',
       failed: {
+        trade: '交易创建失败：{{message}}',
         lottery: '抽奖创建失败：{{message}}',
         redEnvelope: '红包创建失败：{{message}}'
       },
       created: {
+        trade: '交易已发布',
         lottery: '抽奖已创建',
         redEnvelope: '红包已创建'
       },
@@ -269,6 +287,7 @@ export default defineMessages({
     },
     topic: {
       title: 'New topic',
+      type: 'Type', standard: 'Standard', poll: 'Poll', bodyLabel: 'Body',
       node: 'Node',
       titleLabel: 'Title',
       titlePlaceholder: 'Sum up your topic in one sentence',
@@ -288,8 +307,10 @@ export default defineMessages({
       loading: 'Loading nodes…'
     },
     enqueued: 'Submitted. It appears once a moderator approves it.',
-    enqueuedExtras: 'Submitted for review. A lottery or red envelope can’t be attached until the post is approved.',
+    enqueuedExtras: 'Submitted for review. A lottery, red envelope or trade can’t be attached until the post is approved.',
     emptyBody: 'Write something first',
+    bodyTooShort: 'Write at least {{count}} characters',
+    titleTooLong: 'Use at most {{count}} characters for the title',
     bodyTooLong: 'The post can’t be longer than {{count}} characters',
     extrasInvalid: 'Check the lottery or red envelope settings',
     waitUploads: 'Wait for uploads to finish',
@@ -308,7 +329,6 @@ export default defineMessages({
       write: 'Write',
       preview: 'Preview',
       previewEmpty: 'Nothing to preview',
-      previewNote: 'Approximate preview; the published post may differ',
       bold: 'Bold (Ctrl+B)',
       italic: 'Italic (Ctrl+I)',
       strikethrough: 'Strikethrough',
@@ -321,9 +341,10 @@ export default defineMessages({
       numberedList: 'Numbered list',
       spoiler: 'Spoiler',
       hidden: 'Hidden content',
-      hiddenReply: 'Visible after replying',
+      hiddenMember: 'Visible to node members',
       hiddenLogin: 'Visible when signed in',
-      hiddenPay: 'Paid content (if enabled on the site)',
+      legacyVisibility: 'Readers can see content inside the older pay, reply, or upvote tags. Use login or member tags to restrict access.',
+      confirmLegacy: 'Readers will see the content inside these older tags. Continue publishing?',
       poll: 'Insert poll',
       upload: 'Upload files',
       dropHint: 'Drop to upload',
@@ -351,6 +372,12 @@ export default defineMessages({
       failedToast: '{{name}} failed to upload: {{message}}',
       retry: 'Retry',
       dismiss: 'Remove'
+    },
+    topicPoll: {
+      options: 'Poll options', option: 'Option {{n}}', remove: 'Remove option {{n}}', add: 'Add option', mode: 'Selection mode',
+      duration: 'Poll duration', days: '{{n}} days', custom: 'Custom', closeLabel: 'End time', closeLimit: '(within 90 days)',
+      date: 'Choose date', time: 'Choose time', ends: 'Poll ends {{time}}', openEnded: 'No end date',
+      bodyPlaceholder: 'Describe this poll (optional)', invalidClose: 'Choose an end date and time within the next 90 days'
     },
     poll: {
       title: 'Insert poll',
@@ -386,6 +413,8 @@ export default defineMessages({
       permissionHint: 'Creating polls needs the site’s required trust level (1 by default).',
       errors: {
         tooFewOptions: 'Add at least 2 options',
+        optionLength: 'Use at most 100 characters per option',
+        tooManyPolls: 'A post can contain up to three polls',
         tooManyOptions: 'Use at most {{count}} options',
         duplicate: 'Options must be different',
         minMax: 'Check the minimum and maximum: at least 1, minimum ≤ maximum, and fewer than the options',
@@ -397,8 +426,9 @@ export default defineMessages({
       label: 'Who can read',
       everyone: 'Everyone',
       level0: 'Registered users',
-      level: 'Trust level {{level}} and up'
+      level: '{{tier}} and up'
     },
+    tiers: { 0: 'Bronze', 1: 'Silver', 2: 'Gold', 3: 'Platinum', 4: 'Diamond', 5: 'Master', 6: 'Unrivaled', 7: 'Glory', 8: 'Legend' },
     lottery: {
       title: 'Lottery',
       add: 'Add lottery',
@@ -410,25 +440,25 @@ export default defineMessages({
       maxParticipants: 'Maximum participants (0 = no limit)',
       minTickets: 'Minimum tickets per user',
       maxTickets: 'Maximum tickets per user',
-      minTrustLevel: 'Required trust level',
-      trustLevel: 'Trust level {{level}}',
+      minTrustLevel: 'Minimum tier',
+      anyTier: 'Any tier',
       levels: 'Prizes',
       levelName: 'Prize tier, e.g. First prize',
       prize: 'Prize',
       quantity: 'Winners',
       addLevel: 'Add prize tier',
       removeLevel: 'Remove prize tier',
-      hint: 'Each ticket costs participants 1 energy; they must reply to the topic first.',
-      capHint: 'Minimum participants can be at most {{cap}}.',
+      hint: 'Tickets cost 1 energy each. The host receives the proceeds after the draw. Participants get a refund if too few people join.',
       errors: {
+        unavailable: 'A lottery is unavailable for this topic. Remove it to publish.',
+        title: 'Use a lottery name of 1–100 characters. An empty name uses the topic title.',
         drawAt: 'The draw must be within the next 30 days',
-        participants: 'Minimum participants must be at least 1 and below the maximum (0 for no limit)',
-        cap: 'Minimum participants can be at most {{cap}}',
-        tickets: 'Minimum tickets must be at least 1 and no more than the maximum',
-        trustLevel: 'The trust level must be between 0 and 4',
-        levels: 'Add at least one prize tier',
-        level: 'Fill in the name, prize and winners for every tier',
-        banned: 'Prizes can’t include cash, red envelopes, physical goods and similar (“{{word}}”)'
+        participants: 'Set a minimum of at least 1. The maximum can equal or exceed it, or be 0 for no limit.',
+        tickets: 'Use 1–100,000 tickets per person. The maximum must be at least the minimum.',
+        trustLevel: 'Select a valid tier (0–8)',
+        levels: 'Use 1–20 prize tiers',
+        level: 'Each tier needs a name of 1–50 characters and a prize of 1–200 characters.',
+        winners: 'Use 1–1,000 winners per prize tier'
       }
     },
     redEnvelope: {
@@ -437,10 +467,11 @@ export default defineMessages({
       remove: 'Remove red envelope',
       totalPoints: 'Total energy',
       totalCount: 'Number of envelopes',
-      hint: 'Split randomly, averaging at least 10 energy each. Created right after the topic is posted; repliers claim automatically.',
+      hint: 'Shares average at least 10 energy. Each person receives one random share on reply. Unclaimed energy returns after 30 days.',
       balance: 'Balance: {{points}} energy.',
       errors: {
-        count: 'Use 1–100 envelopes',
+        count: 'Use 1–1,000 envelopes',
+        unavailable: 'A red envelope is unavailable for this topic. Remove it to publish.',
         points: 'Total energy must be at least 10 × the number of envelopes',
         balance: 'Not enough energy'
       }
@@ -449,6 +480,7 @@ export default defineMessages({
       title: 'Edit #{{number}}',
       titleFirst: 'Edit topic',
       reason: 'Reason for editing (optional)',
+      reasonTooLong: 'Use at most 200 characters for the edit reason',
       save: 'Save changes',
       saving: 'Saving…',
       saved: 'Changes saved',
@@ -468,7 +500,7 @@ export default defineMessages({
       recipientsRequired: 'Add at least one recipient',
       removeRecipient: 'Remove {{name}}',
       titleLabel: 'Title',
-      titlePlaceholder: 'Message title',
+      titlePlaceholder: 'Title (optional)',
       titleTooShort: 'The title needs at least {{count}} characters',
       bodyPlaceholder: 'Message, Markdown supported',
       send: 'Send',
@@ -476,6 +508,8 @@ export default defineMessages({
       sent: 'Message sent'
     },
     tags: {
+      min: 'This node requires at least {{count}} tags',
+      restricted: 'Choose tags allowed by this node',
       label: 'Tags',
       placeholder: 'Search or add tags',
       remove: 'Remove tag {{name}}',
@@ -497,10 +531,12 @@ export default defineMessages({
     followUp: {
       title: 'Topic posted, but not everything was attached',
       failed: {
+        trade: 'Could not create the trade: {{message}}',
         lottery: 'The lottery couldn’t be created: {{message}}',
         redEnvelope: 'The red envelope couldn’t be created: {{message}}'
       },
       created: {
+        trade: 'Trade published',
         lottery: 'Lottery created',
         redEnvelope: 'Red envelope created'
       },

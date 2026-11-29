@@ -4,25 +4,7 @@ import { cx } from '../../lib/cx'
 import { emojiUrl, useEmojiIndex } from '../content/use-emoji'
 import styles from './EmojiPicker.module.css'
 
-/** Reactions offered without a full picker, by their Discourse names. */
-const COMMON_EMOJI = [
-  '+1',
-  'heart',
-  'joy',
-  'laughing',
-  'open_mouth',
-  'cry',
-  'clap',
-  'tada',
-  'fire',
-  'eyes',
-  'thinking',
-  'pray',
-  '100',
-  'rocket',
-  'white_check_mark',
-  'heart_eyes'
-]
+const COMMON_EMOJI = ['👍', '❤️', '😂', '😆', '😮', '😢', '👏', '🎉', '🔥', '👀', '🤔', '🙏', '💯', '🚀', '✅', '😍']
 
 interface EmojiPickerProps {
   placement: 'top' | 'bottom'
@@ -61,9 +43,9 @@ export function EmojiPicker({ placement, onSelect, onClose }: EmojiPickerProps):
     <div ref={root} className={cx(styles.picker, styles[placement])} role="menu">
       <div className={styles.title}>{t('chat.message.commonEmoji')}</div>
       <div className={styles.grid}>
-        {COMMON_EMOJI.map((name) => (
-          <button key={name} type="button" role="menuitem" title={`:${name}:`} className={styles.emoji} onClick={() => onSelect(name)}>
-            <img src={emojiUrl(emoji, name)} alt={name} loading="lazy" draggable={false} />
+        {(emoji?.size ? [...emoji.keys()] : COMMON_EMOJI).map((name) => (
+          <button key={name} type="button" role="menuitem" title={emoji?.size ? `:${name}:` : name} className={styles.emoji} onClick={() => onSelect(emoji?.size ? `:${name}:` : name)}>
+            {emoji?.size ? <img src={emojiUrl(emoji, name)} alt={name} loading="lazy" draggable={false} /> : name}
           </button>
         ))}
       </div>

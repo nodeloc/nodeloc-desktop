@@ -4,7 +4,7 @@ import { ApiException } from './client'
 
 /**
  * Turns any thrown error into copy a user can read. Validation-type errors
- * show the server's own message (plugins send friendly Chinese text); every
+ * show the server’s validation message; every
  * other kind uses our translation, never a status code.
  */
 export function useErrorMessage(): (error: unknown) => string {

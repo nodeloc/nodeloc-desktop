@@ -4,11 +4,9 @@ import { apiRequest } from '../../api/client'
 import { showToast } from '../../components/toast-store'
 import { useAuthState } from '../account/use-session'
 import { useWriteErrorMessage } from '../social/use-write-error'
+import { userPath } from './use-profile'
+import { referenceCardKey } from '../content/reference-card-key'
 import type { ProfileResponse, ProfileUser } from './types'
-
-function withCount(value: number | undefined, delta: number): number | undefined {
-  return value === undefined ? undefined : Math.max(0, value + delta)
-}
 
 interface FollowContext {
   previous?: ProfileResponse
@@ -16,7 +14,7 @@ interface FollowContext {
 }
 
 /**
- * Follow or unfollow (discourse-follow). The profile's follower count, and the
+ * Follow or unfollow. The profile's follower count, and the
  * signed-in user's own following count if cached, move at once and roll back
  * on failure.
  */
@@ -29,21 +27,21 @@ export function useFollowUser(username: string) {
   return useMutation<unknown, unknown, boolean, FollowContext>({
     mutationFn: (follow) =>
       apiRequest<unknown>({
-        method: follow ? 'PUT' : 'DELETE',
-        path: `/follow/${encodeURIComponent(username)}`,
+        expectedUsername: me, method: follow ? 'PUT' : 'DELETE',
+        path: userPath(username) + '/follow',
         priority: 'user'
       }),
     onMutate: async (follow) => {
       const key = ['profile', username]
       await queryClient.cancelQueries({ queryKey: key, exact: true })
       const previous = queryClient.getQueryData<ProfileResponse>(key)
-      if (!previous || previous.user.is_followed === follow) return { previous }
+      if (!previous || previous.user.viewer_following === follow) return { previous }
 
       const delta = follow ? 1 : -1
       const user: ProfileUser = {
         ...previous.user,
-        is_followed: follow,
-        total_followers: withCount(previous.user.total_followers, delta)
+        viewer_following: follow,
+        follower_count: Math.max(0, previous.user.follower_count + delta)
       }
       queryClient.setQueryData<ProfileResponse>(key, { ...previous, user })
 
@@ -51,7 +49,7 @@ export function useFollowUser(username: string) {
       if (me && mine) {
         queryClient.setQueryData<ProfileResponse>(['profile', me], {
           ...mine,
-          user: { ...mine.user, total_following: withCount(mine.user.total_following, delta) }
+          user: { ...mine.user, following_count: Math.max(0, mine.user.following_count + delta) }
         })
       }
       return { previous, mine }
@@ -62,7 +60,16 @@ export function useFollowUser(username: string) {
       showToast(writeError(error), 'danger')
     },
     onSuccess: (_response, follow) => {
-      showToast(t(follow ? 'profile.followed' : 'profile.unfollowed', { username }), 'success')
+      void queryClient.invalidateQueries({ queryKey: referenceCardKey(me, 'user') })
+      void queryClient.invalidateQueries({ queryKey: ['followed-people', me] })
+      showToast(t(follow ? 'profile.followed' : 'profile.unfollowed', { username }), 'success', async () => {
+        try {
+          await apiRequest({ expectedUsername: me, path: userPath(username) + '/follow', method: follow ? 'DELETE' : 'PUT', priority: 'user' })
+          await Promise.all([['profile', username], ['profile', me], ['followed-people', me], referenceCardKey(me, 'user')].map(queryKey =>
+            queryClient.invalidateQueries({ queryKey })))
+          showToast(t(follow ? 'profile.unfollowed' : 'profile.followed', { username }), 'success')
+        } catch (error) { showToast(writeError(error), 'danger') }
+      })
     }
   })
 }

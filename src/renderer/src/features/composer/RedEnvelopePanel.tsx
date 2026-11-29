@@ -4,7 +4,7 @@ import { IconButton } from '../../components/Button'
 import { formatCount } from '../../lib/format'
 import { useCurrentUser } from '../account/use-session'
 import form from './ComposerForm.module.css'
-import { RED_ENVELOPE_MAX_COUNT, type RedEnvelopeConfig } from './red-envelope'
+import { RED_ENVELOPE_MAX_COUNT, RED_ENVELOPE_MIN_PER_SHARE, type RedEnvelopeConfig } from './red-envelope'
 
 interface RedEnvelopePanelProps {
   value: RedEnvelopeConfig
@@ -35,7 +35,7 @@ export function RedEnvelopePanel({ value, onChange, onRemove, problem }: RedEnve
           <input
             className={form.input}
             type="number"
-            min={10}
+            min={RED_ENVELOPE_MIN_PER_SHARE * Math.max(1, Number(value.totalCount) || 1)}
             inputMode="numeric"
             value={value.totalPoints}
             onChange={(event) => onChange({ ...value, totalPoints: event.target.value })}

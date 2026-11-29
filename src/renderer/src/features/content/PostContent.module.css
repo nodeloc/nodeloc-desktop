@@ -9,12 +9,12 @@
 }
 
 .body {
-  font-size: 15px;
+  font-size: calc(15px + var(--post-text-offset, 0px));
   line-height: 1.75;
 }
 
 .reply {
-  font-size: 14px;
+  font-size: calc(14px + var(--post-text-offset, 0px));
   line-height: 1.7;
 }
 
@@ -188,18 +188,30 @@
 
 .content :global(a.mention),
 .content :global(a.mention-group) {
-  padding: 0 0.3em;
-  border-radius: var(--radius-sm);
   font-weight: 500;
-  color: var(--accent-700);
-  background: color-mix(in srgb, var(--accent) 12%, transparent);
+  color: var(--accent);
 }
-
+.content :global(a.mention:hover) { color: var(--link); text-decoration: underline; }
+.content :global(a.mention.mn-me) { padding: 1px 6px; border-radius: 6px; background: var(--selected); color: var(--link); font-weight: 700; text-decoration: none; }
+.content :global(a.mn-tag) {
+  padding: 1px 7px; border-radius: 6px; background: var(--neutral-300); color: var(--text); font-size: .93em; font-weight: 400; white-space: nowrap;
+}
+.content :global(a.mn-node) {
+  display: inline-flex; gap: 5px; align-items: center; padding: 0 8px 0 3px; border: 1px solid var(--divider);
+  border-radius: 999px; background: var(--bg); color: var(--text); font-size: .93em; line-height: 1.55; white-space: nowrap;
+}
+.content :global(a.mn-node:hover) { border-color: var(--neutral-500); color: var(--text); text-decoration: none; }
+.content :global(a.mn-tag:hover) { background: var(--divider); color: var(--text); text-decoration: none; }
+.content :global(a.mn-node .mn-av) {
+  display: inline-flex; align-items: center; justify-content: center; flex: none; width: 18px; height: 18px;
+  margin: 0; border-radius: 50%; background: var(--accent); color: white; font-size: 11px; font-weight: 700; object-fit: cover;
+}
+.content :global(.mn-av[data-letter]::before) { content: attr(data-letter); }
+.content :global(a.mn-node .mn-av-dk) { color: #0b1f18; }
+.content :global(a.mn-node .mn-av.dark-only) { display: none; }
 @media (prefers-color-scheme: dark) {
-  .content :global(a.mention),
-  .content :global(a.mention-group) {
-    color: var(--accent);
-  }
+  .content :global(a.mn-node .mn-av.light-only) { display: none; }
+  .content :global(a.mn-node .mn-av.dark-only) { display: inline-flex; }
 }
 
 .content :global(a.hashtag-cooked) {

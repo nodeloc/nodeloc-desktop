@@ -1,0 +1,8 @@
+.roster, .form, .roster form, .roster label, .form label { display: grid; gap: 8px; }
+.form { padding: 6px 0; }
+.roster input, .form input:not([type=checkbox]), .form textarea { width: 100%; border: 1px solid var(--divider); border-radius: 7px; padding: 7px; font: inherit; background: var(--surface); color: var(--text); }
+.member, .member a, .controls, .form .checked { display: flex; align-items: center; gap: 7px; }
+.member a { min-width: 0; flex: 1; overflow-wrap: anywhere; color: var(--text); }
+.member small { color: var(--accent); }
+.controls { flex-wrap: wrap; margin: 8px 0; }
+.roster [role=alert], .form [role=alert] { color: var(--danger); }

@@ -1,4 +1,5 @@
 import { useQuery } from '@tanstack/react-query'
+import { fetchCategories } from './v1-nodes'
 import { apiRequest } from './client'
 import type { Category, MobileMetaResponse, SiteResponse } from './types'
 
@@ -26,10 +27,16 @@ function indexCategories(site: SiteResponse): CategoryIndex {
   return { list: site.categories, byId, bySlug, sections }
 }
 
-const siteQuery = {
+export const siteQuery = {
   queryKey: SITE_QUERY_KEY,
   // Large and sent with no-cache headers: keep one copy for the session.
-  queryFn: () => apiRequest<SiteResponse>({ path: '/site.json' }),
+  queryFn: async (): Promise<SiteResponse> => {
+    const [categories, { reasons }] = await Promise.all([
+      fetchCategories(), apiRequest<{ reasons: Array<{ key: string; label: string; description: string }> }>({ path: '/api/v1/report-reasons' })
+    ])
+    const flags = reasons.map((r, i) => ({ id: i + 1, name_key: r.key, name: r.label, description: r.description, short_description: r.description, is_flag: true }))
+    return { categories, post_action_types: flags, topic_flag_types: flags, notification_types: {}, trust_levels: {} }
+  },
   staleTime: 10 * 60_000,
   gcTime: Infinity
 }
@@ -42,16 +49,12 @@ export function useCategoryIndex(): CategoryIndex | undefined {
   return useQuery({ ...siteQuery, select: indexCategories }).data
 }
 
-/** Discourse list URLs need the full parent/child slug path, or they 301. */
-export function categoryListPath(category: Category, index: CategoryIndex | undefined): string {
-  const parent = category.parent_category_id ? index?.byId.get(category.parent_category_id) : undefined
-  return parent ? `/c/${parent.slug}/${category.slug}/${category.id}` : `/c/${category.slug}/${category.id}`
-}
-
 export function useFeatures() {
   return useQuery({
     queryKey: ['mobile-meta'],
-    queryFn: () => apiRequest<MobileMetaResponse>({ path: '/mobile/meta.json', priority: 'background' }),
+    queryFn: async () => ({ lottery: true, red_envelope: true, ...(await apiRequest<{ flags: MobileMetaResponse['features'] }>({
+      path: '/api/v1/mobile/flags', query: { platform: 'windows' }, priority: 'background'
+    })).flags }),
     staleTime: 30 * 60_000
-  }).data?.features
+  }).data
 }

@@ -2,17 +2,17 @@
   display: flex;
   align-items: center;
   gap: var(--space-3);
-  min-height: 48px;
+  min-height: 52px;
   padding: 0 var(--space-6);
-  font-size: 15px;
-  font-weight: 600;
+  font-size: 16px;
+  font-weight: 700;
   border-bottom: 1px solid var(--divider);
 }
 
 .section {
   display: flex;
   flex-direction: column;
-  gap: 2px;
+  gap: 0;
   padding: var(--space-4) var(--space-3) var(--space-2);
 }
 
@@ -27,8 +27,8 @@
 .link {
   display: flex;
   align-items: center;
-  gap: var(--space-3);
-  min-height: 34px;
+  gap: 10px;
+  min-height: calc(34px + var(--row-height-adjust, 0px));
   padding: 0 var(--space-3);
   border-radius: var(--radius-md);
   font-size: 14px;
@@ -63,10 +63,64 @@
 
 .linkActive,
 .linkActive:hover {
-  color: var(--text);
+  color: var(--link);
+  font-weight: 600;
   background: var(--selected);
 }
 
 .linkActive .icon {
   color: var(--accent);
+}
+
+.sectionHeading {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  min-height: 26px;
+}
+.sectionHeading button {
+  border: 0;
+  background: transparent;
+}
+.sectionHeading .sectionTitle { padding: 0; }
+.sectionToggle { display: flex; align-items: center; gap: 4px; padding: var(--space-2) var(--space-3); font: inherit; color: inherit; }
+.sectionToggle svg { width: 12px; height: 12px; }
+.sectionToggle[aria-expanded='false'] svg { transform: rotate(-90deg); }
+.sectionContent:not([hidden]) { display: flex; flex-direction: column; }
+.preview {
+  display: block;
+  overflow: hidden;
+  color: var(--muted-55);
+  font-size: 11px;
+  text-overflow: ellipsis;
+}
+.section:has(.preview) .link:has(.preview) {
+  min-height: 44px;
+}
+.utilities {
+  margin: 4px 8px;
+  color: var(--muted-62);
+}
+.utilities summary {
+  padding: 6px 8px;
+  cursor: pointer;
+  font-size: 12px;
+}
+
+.resources {
+  margin-top: 6px;
+  border-top: 1px solid var(--divider);
+}
+.resources summary { font-weight: 600; }
+.serviceLinks {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 2px 12px;
+  margin: 0 14px 12px;
+}
+.serviceLinks .link {
+  min-height: 26px;
+  padding: 0;
+  font-size: 12px;
+  color: var(--muted-62);
 }

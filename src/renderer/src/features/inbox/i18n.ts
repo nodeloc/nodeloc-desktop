@@ -4,12 +4,20 @@ export default defineMessages({
   'zh-CN': {
     title: '收件箱',
     notifications: '通知',
+    openCenter: '打开通知中心',
+    today: '今天',
+    yesterday: '昨天',
     messages: '私信',
     newMessage: '发私信',
     personal: '个人',
     filters: {
       all: '全部',
-      unread: '未读'
+      mention: '@我',
+      reply: '回复',
+      vote: '赞和收藏',
+      follow: '节点',
+      system: '系统',
+      unread: '只看未读'
     },
     markAllRead: '全部标为已读',
     markedAllRead: '已全部标为已读',
@@ -51,6 +59,8 @@ export default defineMessages({
       chat_watched_thread: '{{user}} 在你关注的讨论串中发言',
       boost: '{{user}} 助力了你在「{{title}}」中的帖子',
       following: '{{user}} 关注了你',
+      hotNodeTopic: '你关注的节点有一篇热门主题「{{title}}」',
+      repost: '{{user}} 转发了「{{title}}」',
       following_created_topic: '{{user}} 发布了新话题「{{title}}」',
       following_replied: '{{user}} 回复了「{{title}}」',
       reward_received: '{{user}} 打赏了你 {{amount}} 能量',
@@ -64,12 +74,20 @@ export default defineMessages({
   en: {
     title: 'Inbox',
     notifications: 'Notifications',
+    openCenter: 'Open notification center',
+    today: 'Today',
+    yesterday: 'Yesterday',
     messages: 'Messages',
     newMessage: 'New message',
     personal: 'Personal',
     filters: {
       all: 'All',
-      unread: 'Unread'
+      mention: 'Mentions',
+      reply: 'Replies',
+      vote: 'Likes and saves',
+      follow: 'Nodes',
+      system: 'System',
+      unread: 'Unread only'
     },
     markAllRead: 'Mark all read',
     markedAllRead: 'All notifications marked read',
@@ -111,6 +129,8 @@ export default defineMessages({
       chat_watched_thread: '{{user}} posted in a thread you watch',
       boost: '{{user}} boosted your post in “{{title}}”',
       following: '{{user}} followed you',
+      hotNodeTopic: '“{{title}}” is popular in a node you watch',
+      repost: '{{user}} reposted “{{title}}”',
       following_created_topic: '{{user}} started “{{title}}”',
       following_replied: '{{user}} replied to “{{title}}”',
       reward_received: '{{user}} tipped you {{amount}} energy',

@@ -12,7 +12,7 @@ import { showToast } from '../../components/toast-store'
 import { cx } from '../../lib/cx'
 import { paths } from '../../lib/routes'
 import { useCurrentUser } from '../account/use-session'
-import { CHANNELS_KEY, createDirectMessage, searchUsers } from './chat-api'
+import { CHANNELS_KEY, createGroup, searchUsers } from './chat-api'
 import styles from './NewDirectMessageDialog.module.css'
 import type { UserSearchResult } from './types'
 
@@ -58,10 +58,10 @@ function DirectMessageForm({ onClose }: { onClose: () => void }): React.JSX.Elem
     if (selected.length === 0 || creating) return
     setCreating(true)
     try {
-      const channel = await createDirectMessage(selected.map((user) => user.username))
+      const route = selected.length === 1 ? '/chat/@' + encodeURIComponent(selected[0].username) : paths.chat(await createGroup(selected.map(user => user.username)))
       void queryClient.invalidateQueries({ queryKey: CHANNELS_KEY })
       onClose()
-      navigate(paths.chat(channel.id))
+      navigate(route)
     } catch (error) {
       setCreating(false)
       showToast(errorMessage(error), 'danger')

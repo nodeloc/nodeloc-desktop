@@ -8,7 +8,7 @@ import inbox from '../features/inbox/i18n'
 import interactions from '../features/interactions/i18n'
 import media from '../features/media/i18n'
 import nodeMod from '../features/node-mod/i18n'
-import nodeModExtra from '../features/node-mod/i18n-extra'
+import siteReview from '../features/node-mod/site-review-messages'
 import nodes from '../features/nodes/i18n'
 import profile from '../features/profile/i18n'
 import reader from '../features/reader/i18n'
@@ -36,7 +36,7 @@ export const featureMessages: Record<string, FeatureMessages<object>> = {
   interactions,
   media,
   nodeMod,
-  nodeModExtra,
+  siteReview,
   nodes,
   profile,
   reader,

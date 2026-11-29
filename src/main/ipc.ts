@@ -11,6 +11,8 @@ import {
 import type { ApiRequest, UploadRequest } from '@shared/api'
 import {
   IpcChannel,
+  type AdminMountRequest,
+  type SiteMountRequest,
   type AppInfo,
   type AppPreferences,
   type DesktopAppLaunchRequest,
@@ -20,22 +22,26 @@ import {
   type UpdateState
 } from '@shared/bridge'
 import { SITE_ORIGIN } from '@shared/site'
-import type { DiscourseClient } from './api/client'
+import { desktopSiteTarget } from '@shared/routes'
+import { siteAttachmentKind } from '@shared/site-attachment'
+import { nativeReviewRoute, siteAdminRoute } from '@shared/review-route'
+import type { NodeLocClient } from './api/client'
 import { isAuthCallback, type AuthService } from './auth/auth-service'
 import type { CacheStore } from './cache-store'
 import type { InAppBrowser } from './browser-window'
 import { isPackagedBuild } from './environment'
-import type { MessageBusClient } from './realtime/message-bus'
+import type { NotificationStream } from './realtime/message-bus'
 import type { NotificationService } from './realtime/notification-service'
 import { isLanguagePreference, isThemeSource, type SettingsStore } from './settings'
+import { readSiteView } from './site-views'
 import { strings } from './strings'
 import type { UpdateService } from './update-service'
 
 export interface IpcDependencies {
-  client: DiscourseClient
+  client: NodeLocClient
   auth: AuthService
   cache: CacheStore
-  bus: MessageBusClient
+  bus: NotificationStream
   notifications: NotificationService
   settings: SettingsStore
   browser: InAppBrowser
@@ -44,6 +50,7 @@ export interface IpcDependencies {
   isAppUrl: (url: string) => boolean
   /** Opens a validated in-app route in a secondary app window. */
   openWindow: (route: string) => boolean
+  onPreferencesChanged: (preferences:AppPreferences)=>void
   onLanguageChanged: () => void
   updates: UpdateService
 }
@@ -59,6 +66,7 @@ export function registerIpc({
   getMainWindow,
   isAppUrl,
   openWindow,
+  onPreferencesChanged,
   onLanguageChanged,
   updates
 }: IpcDependencies): void {
@@ -72,18 +80,46 @@ export function registerIpc({
     })
   }
 
+  const siteLanguage = ():string => settings.get().language === 'system' ? app.getLocale() : settings.get().language
+  handle(IpcChannel.siteReferenceCard, (_event, kind, name, username, node) => {
+    if (kind !== 'user' && kind !== 'node' && kind !== 'tag') throw Error('Invalid reference type')
+    return readSiteView(auth, 'card', name, username, siteLanguage(), undefined, undefined, { kind, node })
+  })
+  handle(IpcChannel.sitePostOrigin, (_event,id,username)=>{
+    if(typeof id !== 'number' || !Number.isSafeInteger(id) || id < 1) throw Error('Invalid topic')
+    return readSiteView(auth,'postOrigin',String(id),username,siteLanguage())
+  })
+  handle(IpcChannel.siteTags, (_event,username)=>readSiteView(auth,'tags','',username,siteLanguage()))
+  handle(IpcChannel.siteTag, (_event,name,username,filter,page)=>readSiteView(auth,'tag',name,username,siteLanguage(),filter,page))
+  handle(IpcChannel.siteProfile, (_event,name,username)=>readSiteView(auth,'profile',name,username,siteLanguage()))
+
   handle(IpcChannel.apiRequest, (_event, request) => {
     if (!isApiRequest(request)) return { ok: false, error: { kind: 'invalidRequest' } }
-    return client.request(request)
+    if (request.expectedUsername !== undefined) {
+      const state = auth.state()
+      if (state.status !== 'signedIn' || state.username !== request.expectedUsername) {
+        return { ok: false, error: { kind: 'unauthorized' } }
+      }
+    }
+    const result = client.request(request)
+    if (request.path === '/api/v1/me/settings' && request.expectedUsername) {
+      const viewer = request.expectedUsername
+      void result.then(response => { if (response.ok) notifications.updateAccountDelivery(viewer,response.data) })
+    }
+    return result
   })
 
   handle(IpcChannel.apiUpload, (_event, request) => {
     if (!isUploadRequest(request)) return { ok: false, error: { kind: 'invalidRequest' } }
+    if (request.expectedUsername !== undefined) {
+      const state = auth.state()
+      if (state.status !== 'signedIn' || state.username !== request.expectedUsername) return { ok: false, error: { kind: 'unauthorized' } }
+    }
     return client.upload(request)
   })
 
   handle(IpcChannel.authGetState, () => auth.state())
-  handle(IpcChannel.authStart, () => auth.start())
+  handle(IpcChannel.authStart, (_event, provider) => auth.start(provider))
   handle(IpcChannel.authReopen, () => auth.reopenBrowser())
   handle(IpcChannel.authCancel, () => auth.cancel())
   handle(IpcChannel.authComplete, (_event, url) => {
@@ -98,9 +134,12 @@ export function registerIpc({
   handle(IpcChannel.notificationsGetSettings, () => settings.get().notifications)
   handle(IpcChannel.notificationsUpdateSettings, (_event, patch) => {
     if (typeof patch !== 'object' || patch === null) return settings.get().notifications
-    return settings.updateNotifications(patch as Partial<NotificationSettings>)
+    const updated = settings.updateNotifications(patch as Partial<NotificationSettings>)
+    notifications.refreshBadges()
+    return updated
   })
 
+  handle(IpcChannel.cacheClear, () => cache.clear())
   handle(IpcChannel.cacheRead, (_event, key) => (typeof key === 'string' ? cache.read(key) : null))
   handle(IpcChannel.cacheWrite, (_event, key, value) =>
     typeof key === 'string' && typeof value === 'string' ? cache.write(key, value) : false
@@ -114,7 +153,7 @@ export function registerIpc({
 
   const preferences = (): AppPreferences => ({
     closeToTray: settings.get().closeToTray,
-    launchAtLogin: app.getLoginItemSettings().openAtLogin,
+    launchAtLogin: app.getLoginItemSettings({ args: [HIDDEN_START_ARG] }).openAtLogin,
     language: settings.get().language
   })
   handle(IpcChannel.appGetPreferences, preferences)
@@ -130,7 +169,9 @@ export function registerIpc({
     if (typeof launchAtLogin === 'boolean' && isPackagedBuild) {
       app.setLoginItemSettings({ openAtLogin: launchAtLogin, args: [HIDDEN_START_ARG] })
     }
-    return preferences()
+    const next=preferences()
+    onPreferencesChanged(next)
+    return next
   })
 
   handle(IpcChannel.updateGetState, (): UpdateState => updates.state())
@@ -142,7 +183,27 @@ export function registerIpc({
     nativeTheme.themeSource = source
   })
 
-  handle(IpcChannel.openExternal, (_event, url) => typeof url === 'string' && openExternalSafely(url))
+  handle(IpcChannel.themeSetWindowColors, (event, colors) => {
+    const hex = /^#[0-9a-f]{6}$/i
+    if (!colors || typeof colors !== 'object') return
+    const { background, header, symbol } = colors as Partial<Record<'background' | 'header' | 'symbol', unknown>>
+    const validColor = (value: unknown): value is string => typeof value === 'string' && hex.test(value)
+    if (!validColor(background) || !validColor(header) || !validColor(symbol)) return
+    const window = BrowserWindow.fromWebContents(event.sender)
+    if (!window || window.isDestroyed()) return
+    window.setBackgroundColor(background)
+    if (process.platform === 'win32' || process.platform === 'linux') {
+      window.setTitleBarOverlay({ color: header, symbolColor: symbol })
+    }
+  })
+
+  handle(IpcChannel.openExternal, (event, url) => {
+    if (typeof url !== 'string') return false
+    const site = desktopSiteTarget(url)
+    if (!site) return openExternalSafely(url)
+    event.sender.send(IpcChannel.deepLink, site.href)
+    return true
+  })
 
   handle(IpcChannel.saveFile, (_event, url) => {
     const window = getMainWindow()
@@ -156,7 +217,49 @@ export function registerIpc({
     if (typeof text === 'string') clipboard.writeText(text)
   })
 
-  handle(IpcChannel.browserOpen, (_event, url) => typeof url === 'string' && browser.open(url))
+  handle(IpcChannel.browserOpen, (event, url) => {
+    if (typeof url !== 'string') return false
+    const site = desktopSiteTarget(url)
+    if (!site) return browser.open(url)
+    if (nativeReviewRoute(site) || siteAdminRoute(site) || siteAttachmentKind(site)) event.sender.send(IpcChannel.deepLink, site.href)
+    else event.sender.send(IpcChannel.openSitePage, site.pathname + site.search + site.hash)
+    return true
+  })
+
+  handle(IpcChannel.siteMount, (event, input) => {
+    if (!isEmbeddedAppBounds(input)) return false
+    const request = input as SiteMountRequest
+    if (!isViewId(request.viewId) || typeof request.url !== 'string' ||
+        (request.expectedUsername !== undefined && typeof request.expectedUsername !== 'string')) return false
+    const owner = BrowserWindow.fromWebContents(event.sender)
+    if (!owner) return false
+    const sameAccount = () => {
+      const state = auth.state()
+      // Switching accounts can leave the previous cookie active until authentication completes.
+      if (state.status === 'pending' && state.username) return false
+      return (state.status === 'signedIn' ? state.username : undefined) === request.expectedUsername
+    }
+    const bounded = appViewBounds(owner, request)
+    return browser.mountSiteView(owner, {
+      url: request.url, viewId: request.viewId, bounds: bounded.bounds, visible: bounded.visible && request.visible
+    }, sameAccount)
+  })
+
+  handle(IpcChannel.adminMount, (event, input) => {
+    if (!isEmbeddedAppBounds(input)) return false
+    const request = input as AdminMountRequest
+    if (!isViewId(request.viewId) || typeof request.url !== 'string' || typeof request.expectedUsername !== 'string') return false
+    const owner = BrowserWindow.fromWebContents(event.sender)
+    if (!owner) return false
+    const sameAccount = () => {
+      const state = auth.state()
+      return state.status === 'signedIn' && state.username === request.expectedUsername
+    }
+    const bounded = appViewBounds(owner, request)
+    return browser.mountAdminView(owner, {
+      url: request.url, viewId: request.viewId, bounds: bounded.bounds, visible: bounded.visible && request.visible
+    }, sameAccount)
+  })
 
   handle(IpcChannel.appsOpen, async (_event, request) => {
     if (!isDesktopAppLaunchRequest(request)) return false
@@ -214,7 +317,7 @@ export function registerIpc({
 }
 
 interface AppHomeTopic {
-  post_stream?: { posts?: Array<{ post_number?: number; cooked?: string }> }
+  posts?: Array<{ post_number: number; html: string }>
 }
 
 function isDesktopAppLaunchRequest(value: unknown): value is DesktopAppLaunchRequest {
@@ -278,7 +381,7 @@ function cleanAppName(value: string | undefined): string {
   return name || strings.miniApp
 }
 
-async function findAppInstallId(client: DiscourseClient, homeUrl: string): Promise<number | undefined> {
+async function findAppInstallId(client: NodeLocClient, homeUrl: string): Promise<number | undefined> {
   const home = new URL(homeUrl)
   const parts = home.pathname.split('/').filter(Boolean)
   if (parts[0] !== 't') return undefined
@@ -286,13 +389,15 @@ async function findAppInstallId(client: DiscourseClient, homeUrl: string): Promi
   const idIndex = parts.findIndex((part, index) => index > 0 && /^\d+$/.test(part))
   if (idIndex < 0) return undefined
   const topicId = Number(parts[idIndex])
-  const postNumber = /^\d+$/.test(parts[idIndex + 1] ?? '') ? Number(parts[idIndex + 1]) : 1
-  const response = await client.request<AppHomeTopic>({ path: `/t/${topicId}.json`, priority: 'user' })
+  const postParam = home.searchParams.get('post') ?? /^#post-(\d+)$/.exec(home.hash)?.[1] ?? parts[idIndex + 1]
+  const postNumber = postParam === undefined ? 1 : Number(postParam)
+  if (!Number.isSafeInteger(postNumber) || postNumber < 1) return undefined
+  const response = await client.request<AppHomeTopic>({ path: `/api/v1/topics/${topicId}`, query: { after: postNumber - 1, limit: 1 }, priority: 'user' })
   if (!response.ok) return undefined
 
-  const posts = response.data.post_stream?.posts ?? []
-  const post = posts.find((entry) => entry.post_number === postNumber) ?? posts[0]
-  const match = post?.cooked?.match(/\bdata-app-install=["'](\d+)["']/i)
+  const posts = response.data.posts ?? []
+  const post = posts.find((entry) => entry.post_number === postNumber)
+  const match = post?.html?.match(/\bdata-app-install=["'](\d+)["']/i)
   const installId = match ? Number(match[1]) : NaN
   return Number.isSafeInteger(installId) && installId > 0 ? installId : undefined
 }
@@ -312,11 +417,11 @@ function isAppRoute(value: unknown): value is string {
 type Handle = (channel: string, handler: (event: IpcMainInvokeEvent, ...args: unknown[]) => unknown) => void
 
 /**
- * MessageBus subscriptions per window. Each window's channels are counted so
+ * Realtime subscriptions per window. Each window's channels are counted so
  * two views watching one channel share it, and a closed window releases
  * everything it held.
  */
-function registerRealtime(handle: Handle, bus: MessageBusClient): void {
+function registerRealtime(handle: Handle, bus: NotificationStream): void {
   const byWindow = new Map<number, Map<string, number>>()
 
   const release = (senderId: number, channel: string): void => {
@@ -393,7 +498,10 @@ function isHttpUrl(value: string): boolean {
 }
 
 function isApiRequest(value: unknown): value is ApiRequest {
-  return typeof value === 'object' && value !== null && typeof (value as ApiRequest).path === 'string'
+  if (typeof value !== 'object' || value === null) return false
+  const request = value as Partial<ApiRequest>
+  return typeof request.path === 'string' && (request.expectedUsername === undefined ||
+    (typeof request.expectedUsername === 'string' && request.expectedUsername.length > 0))
 }
 
 const MAX_UPLOAD_BYTES = 200 * 1024 * 1024

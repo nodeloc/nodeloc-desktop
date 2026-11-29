@@ -24,7 +24,7 @@
 .fallback {
   font-weight: 700;
   line-height: 1;
-  color: #ffffff;
+  color: var(--on-accent-active);
   background: var(--accent-700);
   user-select: none;
 }

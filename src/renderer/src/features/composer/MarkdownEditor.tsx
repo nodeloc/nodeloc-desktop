@@ -36,7 +36,8 @@ import {
 import styles from './MarkdownEditor.module.css'
 import { MarkdownPreview } from './MarkdownPreview'
 import { PollBuilderDialog } from './PollBuilderDialog'
-import { countPolls } from './poll-markdown'
+import { bodyLength, hasLegacyHiddenTags } from './use-post-limits'
+import { pollNames } from './poll-markdown'
 import { SuggestionList } from './SuggestionList'
 import { useAutocompleteOptions } from './use-autocomplete'
 import { useSendShortcut } from './use-send-shortcut'
@@ -44,21 +45,27 @@ import { useUploads } from './use-uploads'
 
 export interface MarkdownEditorHandle {
   focus: () => void
+  preview: () => void
+  poll: () => void
+  insertPoll: (markdown: string) => void
 }
 
 interface MarkdownEditorProps {
   ref?: Ref<MarkdownEditorHandle>
   value: string
+  previewValue?: string
   /** Accepts an updater: upload results arrive after the text has moved on. */
   onChange: (next: SetStateAction<string>) => void
   placeholder?: string
   /** Called by the send shortcut. */
   onSubmit?: () => void
+  onOpenPoll?: () => void
   /** `auto` grows with the text between min and max height; `fill` fills its container. */
   layout?: 'auto' | 'fill'
   minHeight?: number
   maxHeight?: number
   autoFocus?: boolean
+  message?: boolean
   previewSize?: 'body' | 'reply'
   /** Reports whether uploads are still running, so the parent can hold the post. */
   onUploadingChange?: (busy: boolean) => void
@@ -68,8 +75,6 @@ interface MarkdownEditorProps {
   topicId?: number
   className?: string
 }
-
-const DEFAULT_PAY_AMOUNT = 10
 
 function transform(action: ToolbarAction, state: EditState, sample: (key: string) => string): EditState {
   switch (action) {
@@ -95,13 +100,10 @@ function transform(action: ToolbarAction, state: EditState, sample: (key: string
       return toggleLinePrefix(state, 'number')
     case 'spoiler':
       return toggleSpoiler(state, sample('spoiler'))
-    case 'hiddenReply':
-      return toggleTagged(state, '[reply]', '[/reply]', sample('hidden'))
+    case 'hiddenMember':
+      return toggleTagged(state, '[member]', '[/member]', sample('hidden'))
     case 'hiddenLogin':
       return toggleTagged(state, '[login]', '[/login]', sample('hidden'))
-    case 'hiddenPay':
-      // Exactly this form: one space, lowercase `amount=`, an unquoted integer. Anything else is stripped.
-      return toggleTagged(state, `[pay amount=${DEFAULT_PAY_AMOUNT}]`, '[/pay]', sample('hidden'))
   }
 }
 
@@ -113,21 +115,24 @@ function hasFiles(event: DragEvent): boolean {
 
 /**
  * Markdown source editor: toolbar, shortcuts, `@`/`:`/`#` autocomplete,
- * uploads by button, paste or drop, a poll builder and a local preview. The
+ * uploads by button, paste or drop, a poll builder and a Markdown preview. The
  * text is controlled by the parent (a draft store), which is why `onChange`
  * takes updaters.
  */
 export function MarkdownEditor({
   ref,
   value,
+  previewValue,
   onChange,
   placeholder,
   onSubmit,
+  onOpenPoll,
   layout = 'auto',
   minHeight = 120,
   maxHeight = 480,
   autoFocus = false,
   previewSize = 'reply',
+  message = false,
   onUploadingChange,
   maxLength,
   topicId,
@@ -188,12 +193,18 @@ export function MarkdownEditor({
   useImperativeHandle(
     ref,
     () => ({
+      preview: () => setMode(current => current === 'preview' ? 'write' : 'preview'),
+      poll: () => { setMode('write'); if (onOpenPoll) onOpenPoll(); else setPollOpen(true) },
+      insertPoll: (markdown) => {
+        if (textarea.current) commit(insertOnOwnLine(currentEditState(textarea.current), markdown + '\n'))
+        requestAnimationFrame(() => textarea.current?.focus())
+      },
       focus: () => {
         setMode('write')
         requestAnimationFrame(() => textarea.current?.focus())
       }
     }),
-    []
+    [onOpenPoll, commit]
   )
 
   useEffect(() => {
@@ -355,7 +366,7 @@ export function MarkdownEditor({
   }
 
   const sizeStyle = layout === 'auto' ? { minHeight, maxHeight } : undefined
-  const length = value.trim().length
+  const length = bodyLength(value)
 
   return (
     <div
@@ -370,7 +381,8 @@ export function MarkdownEditor({
         onModeChange={setMode}
         onAction={runAction}
         onUpload={() => fileInput.current?.click()}
-        onInsertPoll={() => setPollOpen(true)}
+        postTools={!message}
+        onInsertPoll={onOpenPoll ?? (() => setPollOpen(true))}
       />
 
       <textarea
@@ -399,7 +411,8 @@ export function MarkdownEditor({
           updateTrigger(event.currentTarget)
         }}
       />
-      {mode === 'preview' && <MarkdownPreview raw={value} size={previewSize} style={sizeStyle} />}
+      {!message && hasLegacyHiddenTags(value) && <p role="alert">{t('composer.editor.legacyVisibility')}</p>}
+      {mode === 'preview' && <MarkdownPreview message={message} raw={previewValue ?? value} size={previewSize} style={sizeStyle} />}
 
       <div className={styles.status}>
         {uploads.items.length > 0 && (
@@ -465,7 +478,7 @@ export function MarkdownEditor({
 
       {pollOpen && (
         <PollBuilderDialog
-          existingPolls={countPolls(value)}
+          existingNames={pollNames(value)}
           onClose={closePoll}
           onInsert={(markdown) => {
             const element = textarea.current

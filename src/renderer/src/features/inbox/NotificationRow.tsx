@@ -1,4 +1,20 @@
-import { AtSign, Bell, Heart, Mail, Medal, MessageCircleMore, Pencil, Quote, Reply, Rocket, Ticket, Trophy, UserPlus, Zap, type LucideIcon } from 'lucide-react'
+import {
+  AtSign,
+  Bell,
+  Heart,
+  Mail,
+  Medal,
+  MessageCircleMore,
+  Pencil,
+  Quote,
+  Reply,
+  Rocket,
+  Ticket,
+  Trophy,
+  UserPlus,
+  Zap,
+  type LucideIcon
+} from 'lucide-react'
 import { useTranslation } from 'react-i18next'
 import { Avatar } from '../../components/Avatar'
 import { cx } from '../../lib/cx'
@@ -8,6 +24,11 @@ import styles from './NotificationRow.module.css'
 import type { NotificationItem } from './types'
 
 const ICONS: Record<string, LucideIcon> = {
+  mention: AtSign,
+  follow: UserPlus,
+  reply: Reply,
+  vote: Heart,
+  message: Mail,
   mentioned: AtSign,
   group_mentioned: AtSign,
   replied: Reply,
@@ -44,17 +65,15 @@ interface NotificationRowProps {
 export function NotificationRow({ item, typeName, onOpen }: NotificationRowProps): React.JSX.Element {
   const { t, i18n } = useTranslation()
   const IconComponent = (typeName && ICONS[typeName]) || Bell
-  const username = item.data.display_username ?? item.data.username
+  const username = item.actor
+  const title = notificationText(item, t)
+  const excerpt = item.data?.body || item.topic_title
 
   return (
-    <button
-      type="button"
-      className={cx(styles.row, !item.read && styles.unread, item.high_priority && styles.priority)}
-      onClick={() => onOpen(item)}
-    >
+    <button type="button" className={cx(styles.row, !item.read && styles.unread)} onClick={() => onOpen(item)}>
       <span className={styles.visual}>
-        {item.acting_user_avatar_template && username ? (
-          <Avatar template={item.acting_user_avatar_template} username={username} size={36} />
+        {username ? (
+          <Avatar template={item.actor_avatar ?? ''} username={username} size={36} />
         ) : (
           <span className={styles.iconCircle}>
             <IconComponent />
@@ -65,11 +84,12 @@ export function NotificationRow({ item, typeName, onOpen }: NotificationRowProps
         </span>
       </span>
       <span className={styles.text}>
-        <span className={styles.sentence}>{notificationText(item, typeName, t)}</span>
-        <time className={styles.time} dateTime={item.created_at}>
-          {formatRelativeTime(item.created_at, i18n.language)}
-        </time>
+        <span className={styles.sentence}>{title}</span>
+        {excerpt && excerpt !== title && <span className={styles.excerpt}>{excerpt}</span>}
       </span>
+      <time className={styles.time} dateTime={item.created_at}>
+        {formatRelativeTime(item.created_at, i18n.language)}
+      </time>
       {!item.read && <span className={styles.dot} aria-hidden="true" />}
     </button>
   )

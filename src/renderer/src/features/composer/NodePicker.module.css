@@ -22,7 +22,7 @@
 
 .trigger:focus-visible,
 .trigger[aria-expanded='true'] {
-  border-color: var(--accent);
+  border-color: var(--focus-border);
   outline: none;
 }
 
@@ -81,6 +81,7 @@
 }
 
 .search input {
+  --field-focus-indicator: none;
   flex: 1;
   min-width: 0;
   height: 100%;
@@ -93,6 +94,10 @@
 
 .search input::placeholder {
   color: var(--muted-45);
+}
+
+.search:has(input:focus) {
+  border-color: var(--focus-border);
 }
 
 .list {

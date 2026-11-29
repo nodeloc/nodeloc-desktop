@@ -1,6 +1,7 @@
 import { useEffect, useRef } from 'react'
-import { useIsSignedIn, useRequireSignIn } from '../account/use-session'
+import { useAuthState, useRequireSignIn } from '../account/use-session'
 import { useComposer, type ComposerSession } from './composer-store'
+import { replyDraftKey } from './drafts-store'
 import { EditComposer } from './EditComposer'
 import { FollowUpDialog } from './FollowUpDialog'
 import { MessageDialog } from './MessageDialog'
@@ -17,7 +18,8 @@ import { ReplyDock } from './ReplyDock'
 export function ComposerHost(): React.JSX.Element {
   const session = useComposer((state) => state.session)
   const close = useComposer((state) => state.close)
-  const signedIn = useIsSignedIn()
+  const { status, username } = useAuthState()
+  const signedIn = status === 'signedIn'
   const requireSignIn = useRequireSignIn()
   const checked = useRef<ComposerSession | null>(null)
 
@@ -36,7 +38,7 @@ export function ComposerHost(): React.JSX.Element {
 
   return (
     <>
-      {session && signedIn && <ActiveSession session={session} />}
+      {session && signedIn && <ActiveSession key={session.kind === 'topic' ? username : undefined} session={session} />}
       <FollowUpDialog />
     </>
   )
@@ -45,9 +47,9 @@ export function ComposerHost(): React.JSX.Element {
 function ActiveSession({ session }: { session: ComposerSession }): React.JSX.Element {
   switch (session.kind) {
     case 'reply':
-      return <ReplyDock target={session.target} />
+      return <ReplyDock key={replyDraftKey(session.target)} target={session.target} />
     case 'topic':
-      return <NewTopicDialog options={session.options} />
+      return <NewTopicDialog key={session.options.draftKey ?? 'new_topic'} options={session.options} />
     case 'edit':
       return <EditComposer key={session.target.postId} target={session.target} />
     case 'message':

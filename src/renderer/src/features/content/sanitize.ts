@@ -23,7 +23,6 @@ const FORBID_TAGS = [
   'object',
   'embed',
   'form',
-  'input',
   'button',
   'textarea',
   'select',
@@ -31,7 +30,7 @@ const FORBID_TAGS = [
 ]
 
 // Inline styles are dropped too: a post must not be able to overlay the app's UI.
-const FORBID_ATTR = ['style', 'srcdoc', 'formaction', 'action', 'target', 'ping', 'id']
+const FORBID_ATTR = ['srcdoc', 'formaction', 'action', 'target', 'ping', 'id']
 
 /** Cleans server-rendered ("cooked") HTML into an inert fragment ready for rendering. */
 export function sanitizeCooked(html: string): DocumentFragment {
@@ -42,6 +41,13 @@ export function sanitizeCooked(html: string): DocumentFragment {
     FORBID_ATTR,
     ALLOW_DATA_ATTR: true
   })
+  // The site's node initials carry their community's color as an inline background.
+  // Retain only a six-digit color token, never CSS supplied by a post.
+  for (const el of fragment.querySelectorAll('[style]')) {
+    const color = /^\s*background\s*:\s*(#[a-f\d]{6})\s*;?\s*$/i.exec(el.getAttribute('style') || '')
+    if (color && el.matches('a.mn-node > span.mn-av')) el.setAttribute('data-letter-color', color[1])
+    el.removeAttribute('style')
+  }
   // Keep only normalized provider frames. No post-authored frame attributes survive.
   for (const frame of fragment.querySelectorAll('iframe')) {
     const media = parseMediaEmbed(frame.getAttribute('src'))

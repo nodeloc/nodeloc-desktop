@@ -180,3 +180,6 @@
   color: var(--muted-62);
   background: var(--neutral-400);
 }
+
+.rule { align-items: flex-start; gap: 14px; padding: 14px 0; border-bottom: 1px solid var(--divider); }
+.ruleIndex { display: grid; place-items: center; flex: none; width: 30px; height: 30px; border-radius: 50%; color: var(--link); background: var(--selected); }

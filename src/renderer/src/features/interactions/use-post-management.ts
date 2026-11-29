@@ -5,6 +5,7 @@ import { apiRequest } from '../../api/client'
 import type { Post } from '../../api/types'
 import { useErrorMessage } from '../../api/use-error-message'
 import { showToast } from '../../components/toast-store'
+import { useAuthState } from '../account/use-session'
 import { readLocalPost, usePostOverrides } from './post-overrides'
 
 /**
@@ -17,6 +18,8 @@ export function useDeletePost(): (post: Post) => Promise<boolean> {
   const { t } = useTranslation()
   const errorMessage = useErrorMessage()
   const queryClient = useQueryClient()
+  const username = useAuthState().username
+  const recover = useRecoverPost()
   const patchLocal = usePostOverrides((state) => state.patchLocal)
 
   return useCallback(
@@ -24,17 +27,17 @@ export function useDeletePost(): (post: Post) => Promise<boolean> {
       const before = readLocalPost(post).deleted
       patchLocal(post, { deleted: true })
       try {
-        await apiRequest<null>({ method: 'DELETE', path: `/posts/${post.id}.json`, priority: 'user' })
+        await apiRequest<null>({ method: 'DELETE', expectedUsername: username, path: `/api/v1/posts/${post.id}`, priority: 'user' })
       } catch (error) {
         patchLocal(post, { deleted: before })
         showToast(errorMessage(error), 'danger')
         return false
       }
-      showToast(t('interactions.manage.deleted'), 'success')
+      showToast(t('interactions.manage.deleted'), 'success', post.can_delete || post.can_recover ? async () => { await recover(post) } : undefined)
       void queryClient.invalidateQueries({ queryKey: ['topic', post.topic_id] })
       return true
     },
-    [patchLocal, errorMessage, queryClient, t]
+    [patchLocal, errorMessage, queryClient, t, username, recover]
   )
 }
 
@@ -43,14 +46,15 @@ export function useRecoverPost(): (post: Post) => Promise<boolean> {
   const { t } = useTranslation()
   const errorMessage = useErrorMessage()
   const queryClient = useQueryClient()
+  const username = useAuthState().username
   const patchLocal = usePostOverrides((state) => state.patchLocal)
 
   return useCallback(
     async (post) => {
       try {
         const restored = await apiRequest<Partial<Post> | null>({
-          method: 'PUT',
-          path: `/posts/${post.id}/recover.json`,
+          method: 'POST', expectedUsername: username,
+          path: `/api/v1/posts/${post.id}/restore`,
           priority: 'user'
         })
         patchLocal(post, restored?.cooked ? { deleted: false, cooked: restored.cooked } : { deleted: false })
@@ -62,6 +66,6 @@ export function useRecoverPost(): (post: Post) => Promise<boolean> {
       void queryClient.invalidateQueries({ queryKey: ['topic', post.topic_id] })
       return true
     },
-    [patchLocal, errorMessage, queryClient, t]
+    [patchLocal, errorMessage, queryClient, t, username]
   )
 }

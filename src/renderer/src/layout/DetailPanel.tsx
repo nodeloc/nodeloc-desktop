@@ -7,19 +7,31 @@ import { ComposerHost } from '../features/composer/ComposerHost'
 import { TopicPage } from '../features/reader/TopicPage'
 import { cx } from '../lib/cx'
 import styles from './DetailPanel.module.css'
-import { RecentTopicsCard } from './RecentTopicsCard'
+import { DeskFeedAside } from './RecentTopicsCard'
+import { NodeMembersAside } from '../features/nodes/NodeMembersAside'
+import { SearchDetailPanel } from '../features/search/SearchResults'
 
 /**
  * Right-hand column: a topic opened from the main list, chat threads, or
  * recently viewed topics. A directly opened topic remains in the main column.
  */
-export function DetailPanel({ topicLocation, topicFlex }: { topicLocation?: Location; topicFlex?: number }): React.JSX.Element | null {
-  const { t } = useTranslation()
+export function useDetailKind() {
   const nodeMatch = useMatch('/n/:slug/*')
-  const topicMatch = useMatch('/t/:topicId/*')
+  const home = useMatch('/')
+  const feed = useMatch('/feed/:filter')
+  const customFeed = useMatch('/feeds/:id')
+  const search = useMatch('/search')
   const chatMatch = useMatch('/chat/:channelId/*')
-  const chatThreadOpen = useChatStore((state) => state.thread !== null)
+  if (chatMatch?.params.channelId) return { kind: 'chat', value: chatMatch.params.channelId } as const
+  if (nodeMatch?.params.slug && !nodeMatch.params['*']?.startsWith('mod')) return { kind: 'node', value: nodeMatch.params.slug } as const
+  if (home || customFeed || (feed && feed.params.filter !== 'bookmarks')) return { kind: 'feed' } as const
+  if (search) return { kind: 'search' } as const
+  return null
+}
 
+export function DetailPanel({ topicLocation, kind, open }: { topicLocation?: Location; kind: ReturnType<typeof useDetailKind>; open: boolean }): React.JSX.Element | null {
+  const { t } = useTranslation()
+  const chatThreadOpen = useChatStore((state) => state.thread !== null)
   if (topicLocation) {
     return (
       <aside
@@ -28,7 +40,6 @@ export function DetailPanel({ topicLocation, topicFlex }: { topicLocation?: Loca
         data-topic-detail="true"
         data-app-fullscreen-target="true"
         aria-label={t('reader.detailColumnLabel')}
-        style={{ flexGrow: topicFlex }}
       >
         <ErrorBoundary resetKey={`${topicLocation.pathname}${topicLocation.search}`}>
           <Routes location={topicLocation}>
@@ -43,19 +54,17 @@ export function DetailPanel({ topicLocation, topicFlex }: { topicLocation?: Loca
     )
   }
 
-  if (nodeMatch?.params.slug || topicMatch?.params.topicId) return null
-
   let content: React.JSX.Element
-  let overlay = false
-  if (chatMatch?.params.channelId && /^\d+$/.test(chatMatch.params.channelId)) {
-    content = <ChatDetailPanel channelId={Number(chatMatch.params.channelId)} />
-    // An open thread is the only way to read it, so narrow windows show it as a drawer.
-    overlay = chatThreadOpen
-  } else content = <RecentTopicsCard />
+  if (kind?.kind === 'chat') {
+    content = <ChatDetailPanel channelId={kind.value} />
+  } else if (kind?.kind === 'node') {
+    content = <NodeMembersAside slug={kind.value} />
+  } else if (kind?.kind === 'feed') {
+    content = <DeskFeedAside />
+  } else if (kind?.kind === 'search') {
+    content = <SearchDetailPanel />
+  } else return null
 
-  return (
-    <aside className={styles.panel} data-overlay={overlay}>
-      {content}
-    </aside>
-  )
+  return <aside id="desktop-detail-panel" tabIndex={-1} className={cx(styles.panel, kind.kind === 'search' && styles.searchPanel)}
+    data-overlay={open || (kind.kind === 'chat' && chatThreadOpen)}>{content}</aside>
 }

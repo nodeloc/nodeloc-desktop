@@ -2,7 +2,8 @@ import { defineMessages } from '../../i18n/define'
 
 export default defineMessages({
   'zh-CN': {
-    create: '新建 Feed',
+    newest: '最新发布',
+    create: '创建信息流',
     createTitle: '创建自定义 Feed',
     editTitle: '编辑自定义 Feed',
     copyTitle: '复制自定义 Feed',
@@ -36,6 +37,7 @@ export default defineMessages({
     nodesFull: '最多添加 {{max}} 个节点'
   },
   en: {
+    newest: 'Newest topics',
     create: 'New feed',
     createTitle: 'Create a custom feed',
     editTitle: 'Edit custom feed',

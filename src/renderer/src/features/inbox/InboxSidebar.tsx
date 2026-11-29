@@ -2,6 +2,7 @@ import { Bell, Mail, Users } from 'lucide-react'
 import { useTranslation } from 'react-i18next'
 import { SidebarHeader, SidebarLink, SidebarSection } from '../../layout/SidebarNav'
 import { useCurrentUser } from '../account/use-session'
+import { ActivityBadge } from '../chat/ChannelAvatar'
 import { useNotificationCounts } from './use-notifications'
 
 export function InboxSidebar(): React.JSX.Element {
@@ -14,13 +15,13 @@ export function InboxSidebar(): React.JSX.Element {
     <>
       <SidebarHeader>{t('inbox.title')}</SidebarHeader>
       <SidebarSection>
-        <SidebarLink to="/inbox" icon={<Bell fill="currentColor" />} trailing={counts?.allUnread ? counts.allUnread : undefined}>
+        <SidebarLink to="/inbox" icon={<Bell fill="currentColor" />} trailing={counts?.allUnread ? <ActivityBadge priority={counts.unreadHighPriority} unread /> : undefined}>
           {t('inbox.notifications')}
         </SidebarLink>
         <SidebarLink
           to="/inbox/messages"
           icon={<Mail />}
-          trailing={counts?.newPersonalMessages ? counts.newPersonalMessages : undefined}
+          trailing={counts?.newPersonalMessages ? <ActivityBadge priority={counts.newPersonalMessages} /> : undefined}
         >
           {t('inbox.messages')}
         </SidebarLink>

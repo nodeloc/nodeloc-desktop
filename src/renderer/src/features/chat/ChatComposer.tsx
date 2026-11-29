@@ -1,5 +1,6 @@
-import type { UploadResult } from '@shared/api'
-import { CircleAlert, Paperclip, Pencil, Reply, SendHorizontal, X } from 'lucide-react'
+import type { UploadedFile } from '@shared/api'
+import { CircleAlert, Paperclip, Pencil, Plus, Reply, SendHorizontal, X } from 'lucide-react'
+import { CompactInputTools, insertAtCaret } from '../composer/CompactInputTools'
 import { useEffect, useRef, useState, type ClipboardEvent, type DragEvent, type KeyboardEvent } from 'react'
 import { useTranslation } from 'react-i18next'
 import { ApiException } from '../../api/client'
@@ -25,7 +26,7 @@ const MAX_INPUT_HEIGHT = 200
 
 let nextUploadKey = 0
 
-function toChatUpload(result: UploadResult): ChatUpload {
+function toChatUpload(result: UploadedFile): ChatUpload {
   return {
     id: result.id,
     url: result.url,
@@ -119,7 +120,9 @@ export function ChatComposer({
             uploadType: 'chat-composer'
           })
           if (!result.ok) throw new ApiException(result.error)
-          setUploads((list) => list.map((item) => (item.key === key ? { ...item, status: 'done', upload: toChatUpload(result.data) } : item)))
+          if ('videoSha1' in result.data) throw new ApiException({ kind: 'decode' })
+          const upload = toChatUpload(result.data)
+          setUploads((list) => list.map((item) => (item.key === key ? { ...item, status: 'done', upload } : item)))
         } catch (error) {
           const message = errorMessage(error)
           setUploads((list) => list.map((item) => (item.key === key ? { ...item, status: 'failed', error: message } : item)))
@@ -233,7 +236,7 @@ export function ChatComposer({
       <div className={styles.inputRow}>
         {!editing && (
           <IconButton label={t('chat.composer.attach')} disabled={disabled} onClick={() => fileInput.current?.click()}>
-            <Paperclip />
+            <Plus />
           </IconButton>
         )}
         <textarea
@@ -248,6 +251,7 @@ export function ChatComposer({
           onKeyDown={onKeyDown}
           onPaste={onPaste}
         />
+        <CompactInputTools insert={value => insertAtCaret(input.current, value, setText)} upload={editing ? undefined : addFiles} disabled={disabled} />
         <IconButton
           label={t('chat.composer.send')}
           className={cx(styles.send, canSubmit && styles.sendReady)}

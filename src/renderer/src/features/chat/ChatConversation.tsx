@@ -1,3 +1,8 @@
+import { useMutation, useQueryClient } from '@tanstack/react-query'
+import { apiRequest } from '../../api/client'
+import { showToast } from '../../components/toast-store'
+import { useCurrentUser } from '../account/use-session'
+import { CHANNELS_KEY } from './chat-api'
 import { CircleAlert } from 'lucide-react'
 import { useEffect, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
@@ -8,7 +13,6 @@ import { Dialog } from '../../components/Dialog'
 import { EmptyState } from '../../components/EmptyState'
 import { SkeletonCircle, SkeletonGroup, SkeletonLine } from '../../components/Skeleton'
 import { paths } from '../../lib/routes'
-import { useCurrentUser } from '../account/use-session'
 import { ChatComposer } from './ChatComposer'
 import styles from './ChatConversation.module.css'
 import { useChatStore } from './chat-store'
@@ -20,7 +24,6 @@ import { useTimeline } from './use-timeline'
 
 interface ChatConversationProps {
   channel: ChatChannel
-  threadId?: number
   targetMessageId?: number
   placeholder: string
 }
@@ -29,25 +32,36 @@ interface ChatConversationProps {
  * Messages and a composer: a channel in the main column, or a thread in the
  * detail panel. Key it by channel, thread and target message.
  */
-export function ChatConversation({ channel, threadId, targetMessageId, placeholder }: ChatConversationProps): React.JSX.Element {
+export function ChatConversation({ channel, targetMessageId, placeholder }: ChatConversationProps): React.JSX.Element {
   const { t } = useTranslation()
   const navigate = useNavigate()
   const errorMessage = useErrorMessage()
-  const userId = useCurrentUser()?.id
-  const inThread = threadId !== undefined
-  const timeline = useTimeline({ channelId: channel.id, threadId, targetMessageId })
-  const openThread = useChatStore((state) => state.openThread)
+  const inThread = false
+  const me = useCurrentUser()
+  const queries = useQueryClient()
+  const joined = channel.current_user_membership?.following !== false
+  const join = useMutation({
+    mutationFn: () => apiRequest({ method: 'PUT', path: '/api/v1/chat/channels/' + channel.id + '/membership', priority: 'user' }),
+    onSuccess: () => queries.invalidateQueries({ queryKey: CHANNELS_KEY }),
+    onError: err => showToast(errorMessage(err), 'danger')
+  })
+  const canSend = joined && (!channel.staffOnly || me?.can_moderate_chat)
+  const timeline = useTimeline({ channelId: channel.id, peer: channel.peer, targetMessageId })
+  const channelKey = channel.peer || String(channel.id)
+  useEffect(() => {
+    useChatStore.setState({ loaded: { key: channelKey, messages: timeline.messages } })
+    return () => useChatStore.setState({ loaded: null })
+  }, [channelKey, timeline.messages])
   const setViewing = useChatStore((state) => state.setViewing)
   const [atBottom, setAtBottom] = useState(true)
   const [replyTo, setReplyTo] = useState<TimelineMessage | null>(null)
-  const [editing, setEditing] = useState<TimelineMessage | null>(null)
   const [deleting, setDeleting] = useState<TimelineMessage | null>(null)
   const [highlightId, setHighlightId] = useState(targetMessageId)
   // The read position as the channel opened, for the "new" divider.
-  const [unreadAfterId] = useState(() => (inThread ? undefined : (channel.current_user_membership?.last_read_message_id ?? undefined)))
+  const unreadAfterId = timeline.initialReadId
   const list = useRef<HTMLDivElement>(null)
 
-  useMarkRead({ channelId: channel.id, threadId, timeline, atBottom })
+  useMarkRead({ channelId: channel.id, timeline, atBottom: atBottom && joined })
 
   useEffect(() => {
     if (!inThread) setViewing({ channelId: channel.id, atBottom })
@@ -58,65 +72,27 @@ export function ChatConversation({ channel, threadId, targetMessageId, placehold
     return () => setViewing(null)
   }, [inThread, setViewing])
 
-  const startThread = (message: TimelineMessage): void => {
-    openThread(
-      message.thread_id
-        ? { channelId: channel.id, threadId: message.thread_id }
-        : { channelId: channel.id, threadId: null, originalMessage: message }
-    )
-  }
-
   const actions: MessageActions = {
-    reply: (message) => {
-      // In a threaded channel the server files replies into a thread, so answer there.
-      if (!inThread && channel.threading_enabled) {
-        startThread(message)
-        return
-      }
-      setEditing(null)
-      setReplyTo(message)
-    },
-    openThread: startThread,
-    edit: (message) => {
-      setReplyTo(null)
-      setEditing(message)
-    },
+    reply: setReplyTo,
     requestDelete: setDeleting,
-    restore: (message) => void timeline.restore(message),
-    toggleReaction: timeline.toggleReaction,
     retry: timeline.retrySend,
     discard: timeline.discard,
     jumpTo: (messageId) => {
       const element = list.current?.querySelector(`[data-message-id="${messageId}"]`)
       if (element) {
-        element.scrollIntoView({ block: 'center', behavior: 'smooth' })
+        const reducedMotion = document.documentElement.dataset.reducedMotion === 'true' || window.matchMedia('(prefers-reduced-motion: reduce)').matches
+        element.scrollIntoView({ block: 'center', behavior: reducedMotion ? 'instant' : 'smooth' })
         setHighlightId(messageId)
       } else if (!inThread) {
-        navigate(paths.chat(channel.id, messageId))
+        navigate(channel.peer ? '/chat/@' + encodeURIComponent(channel.peer) + '/' + messageId : paths.chat(channel.id, messageId))
       }
     }
   }
 
   const submit = (text: string, uploads: ChatUpload[]): boolean | Promise<boolean> => {
-    if (editing) {
-      const target = editing
-      if (text === target.message) {
-        setEditing(null)
-        return true
-      }
-      return timeline.edit(target, text).then((ok) => {
-        if (ok) setEditing(null)
-        return ok
-      })
-    }
     timeline.send({ text, uploads, inReplyTo: replyTo })
     setReplyTo(null)
     return true
-  }
-
-  const editLast = (): void => {
-    const last = [...timeline.confirmed].reverse().find((message) => message.user.id === userId && !message.deleted_at)
-    if (last) setEditing(last)
   }
 
   const confirmDelete = (): void => {
@@ -176,17 +152,16 @@ export function ChatConversation({ channel, threadId, targetMessageId, placehold
       <div ref={list} className={styles.list}>
         {body}
       </div>
-      <ChatComposer
+      {!joined && <Button disabled={join.isPending} onClick={() => join.mutate()}>{t('nodes.join')}</Button>}
+      {joined && !canSend && <p>{t('chat.channel.staffOnly')}</p>}
+      {canSend && <ChatComposer
         placeholder={placeholder}
         replyTo={replyTo}
-        editing={editing}
         disabled={timeline.status === 'error'}
         inset={!inThread}
         onCancelReply={() => setReplyTo(null)}
-        onCancelEdit={() => setEditing(null)}
         onSubmit={submit}
-        onEditLast={editLast}
-      />
+      />}
       <Dialog
         open={deleting !== null}
         onClose={() => setDeleting(null)}

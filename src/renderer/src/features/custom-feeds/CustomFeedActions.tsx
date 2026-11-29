@@ -15,7 +15,7 @@ import styles from './CustomFeeds.module.css'
 import { useCustomFeedDetail, useDeleteCustomFeed } from './use-custom-feeds'
 
 /** The "…" menu on a custom feed page: edit, copy, copy link, delete. */
-export function CustomFeedActions({ username, slug }: { username: string; slug: string }): React.JSX.Element | null {
+export function CustomFeedActions({ username, slug, inline = false }: { username: string; slug: string; inline?: boolean }): React.JSX.Element | null {
   const { t } = useTranslation()
   const navigate = useNavigate()
   const signedIn = useIsSignedIn()
@@ -27,7 +27,7 @@ export function CustomFeedActions({ username, slug }: { username: string; slug: 
   const feed = detail.data
   if (!feed) return null
 
-  const url = `${SITE_ORIGIN}${feed.url ?? paths.customFeed(feed.username, feed.slug)}`
+  const url = `${SITE_ORIGIN}/feeds/${feed.id}`
   const items: Array<MenuItem | 'separator'> = []
   if (feed.can_edit) {
     items.push({ key: 'edit', label: t('customFeeds.edit'), icon: <Pencil />, onSelect: () => setDialog({ mode: 'edit', feed }) })
@@ -54,14 +54,17 @@ export function CustomFeedActions({ username, slug }: { username: string; slug: 
 
   return (
     <>
-      <DropdownMenu
+      {inline ? <div className={styles.inlineActions}>
+        <Button size="sm" onClick={() => setDialog({ mode: 'edit', feed })}>{t('customFeeds.edit')}</Button>
+        <Button size="sm" onClick={() => setConfirmDelete(true)}>{t('common.delete')}</Button>
+      </div> : <DropdownMenu
         items={items}
         trigger={({ toggle }) => (
           <IconButton label={t('customFeeds.manage')} onClick={toggle}>
             <Ellipsis strokeWidth={2.5} />
           </IconButton>
         )}
-      />
+      />}
       <CustomFeedDialog
         state={dialog}
         onClose={() => setDialog(null)}

@@ -36,13 +36,13 @@ export function CustomFeedDialog({ state, onClose, onSaved }: CustomFeedDialogPr
 function initialInput(state: CustomFeedDialogMode, copyName: (name: string) => string): CustomFeedInput {
   if (state.mode === 'edit') {
     const { feed } = state
-    return { name: feed.name, description: feed.description ?? '', private: feed.private, showOnProfile: feed.show_on_profile }
+    return { name: feed.name, description: feed.description ?? '', private: feed.private }
   }
   if (state.mode === 'copy') {
     const { source } = state
-    return { name: copyName(source.name).slice(0, FEED_NAME_MAX), description: source.description ?? '', private: false, showOnProfile: true }
+    return { name: copyName(source.name).slice(0, FEED_NAME_MAX), description: source.description ?? '', private: false }
   }
-  return { name: '', description: '', private: false, showOnProfile: true }
+  return { name: '', description: '', private: false }
 }
 
 function FeedForm({ state, onClose, onSaved }: { state: CustomFeedDialogMode; onClose: () => void; onSaved?: (feed: CustomFeedDetail) => void }): React.JSX.Element {
@@ -55,7 +55,7 @@ function FeedForm({ state, onClose, onSaved }: { state: CustomFeedDialogMode; on
   const title =
     state.mode === 'edit' ? t('customFeeds.editTitle') : state.mode === 'copy' ? t('customFeeds.copyTitle') : t('customFeeds.createTitle')
   const submitLabel = state.mode === 'edit' ? t('common.save') : state.mode === 'copy' ? t('customFeeds.submitCopy') : t('customFeeds.submitCreate')
-  const valid = input.name.trim().length > 0
+  const valid = state.mode === 'copy' || (input.name.trim().length > 0 && Array.from(input.name).length <= FEED_NAME_MAX && Array.from(input.description).length <= FEED_DESCRIPTION_MAX)
 
   const submit = (event?: FormEvent): void => {
     event?.preventDefault()
@@ -94,12 +94,12 @@ function FeedForm({ state, onClose, onSaved }: { state: CustomFeedDialogMode; on
       }
     >
       <form id={formId} className={styles.form} onSubmit={submit}>
+        {state.mode === 'copy' ? <p>{state.source.name}</p> : <>
         <label className={styles.field}>
           {t('customFeeds.name')}
           <input
             className={styles.input}
             value={input.name}
-            maxLength={FEED_NAME_MAX}
             required
             onChange={(event) => update({ name: event.target.value })}
           />
@@ -109,27 +109,20 @@ function FeedForm({ state, onClose, onSaved }: { state: CustomFeedDialogMode; on
           <textarea
             className={styles.textarea}
             value={input.description}
-            maxLength={FEED_DESCRIPTION_MAX}
             rows={3}
             onChange={(event) => update({ description: event.target.value })}
           />
           <span className={styles.counter}>
-            {input.description.length}/{FEED_DESCRIPTION_MAX}
+            {Array.from(input.description).length}/{FEED_DESCRIPTION_MAX}
           </span>
         </label>
         <Switch
           checked={input.private}
-          onChange={(value) => update(value ? { private: true, showOnProfile: false } : { private: false })}
+          onChange={(value) => update({ private: value })}
           label={t('customFeeds.private')}
           description={t('customFeeds.privateHint')}
         />
-        <Switch
-          checked={!input.private && input.showOnProfile}
-          disabled={input.private}
-          onChange={(value) => update({ showOnProfile: value })}
-          label={t('customFeeds.showOnProfile')}
-          description={t('customFeeds.showOnProfileHint')}
-        />
+        </>}
         {state.mode === 'edit' ? (
           <FeedNodesEditor feed={state.feed} />
         ) : (
@@ -151,17 +144,17 @@ function FeedNodesEditor({ feed: initial }: { feed: CustomFeedDetail }): React.J
   const [term, setTerm] = useState('')
   const debounced = useDebouncedValue(term.trim(), 250)
   const search = useFeedNodeSearch(debounced)
-  const [pendingId, setPendingId] = useState<number | null>(null)
+  const [pendingSlug, setPendingSlug] = useState<string | null>(null)
 
   useEffect(() => {
-    if (!toggle.isPending) setPendingId(null)
+    if (!toggle.isPending) setPendingSlug(null)
   }, [toggle.isPending])
 
-  const inFeed = new Set(nodes.map((node) => node.id))
+  const inFeed = new Set(nodes.map((node) => node.slug))
   const full = nodes.length >= FEED_NODES_MAX
-  const run = (categoryId: number, add: boolean): void => {
-    setPendingId(categoryId)
-    toggle.mutate({ feed, categoryId, add })
+  const run = (nodeSlug: string, add: boolean): void => {
+    setPendingSlug(nodeSlug)
+    toggle.mutate({ feed, nodeSlug, add })
   }
 
   return (
@@ -174,16 +167,16 @@ function FeedNodesEditor({ feed: initial }: { feed: CustomFeedDetail }): React.J
       ) : (
         <div className={styles.nodeList}>
           {nodes.map((node) => (
-            <div key={node.id} className={styles.nodeRow}>
+            <div key={node.slug} className={styles.nodeRow}>
               <NodeIcon name={node.name} color={node.color} logo={node.uploaded_logo} logoDark={node.uploaded_logo_dark} size={22} />
               <span className={styles.nodeName}>{node.name}</span>
               <IconButton
                 label={t('customFeeds.removeNode')}
                 size="sm"
                 disabled={toggle.isPending}
-                onClick={() => run(node.id, false)}
+                onClick={() => run(node.slug, false)}
               >
-                {pendingId === node.id ? <Spinner size={14} /> : <Minus />}
+                {pendingSlug === node.slug ? <Spinner size={14} /> : <Minus />}
               </IconButton>
             </div>
           ))}
@@ -209,16 +202,16 @@ function FeedNodesEditor({ feed: initial }: { feed: CustomFeedDetail }): React.J
             <p className={styles.hint}>{t('customFeeds.noNodeResults')}</p>
           ) : (
             (search.data ?? []).map((node) => (
-              <div key={node.id} className={styles.nodeRow}>
+              <div key={node.slug} className={styles.nodeRow}>
                 <NodeIcon name={node.name} color={node.color} logo={node.uploaded_logo} logoDark={node.uploaded_logo_dark} size={22} />
                 <span className={styles.nodeName}>{node.name}</span>
-                {inFeed.has(node.id) ? (
-                  <IconButton label={t('customFeeds.removeNode')} size="sm" disabled={toggle.isPending} onClick={() => run(node.id, false)}>
-                    {pendingId === node.id ? <Spinner size={14} /> : <Minus />}
+                {inFeed.has(node.slug) ? (
+                  <IconButton label={t('customFeeds.removeNode')} size="sm" disabled={toggle.isPending} onClick={() => run(node.slug, false)}>
+                    {pendingSlug === node.slug ? <Spinner size={14} /> : <Minus />}
                   </IconButton>
                 ) : (
-                  <IconButton label={t('customFeeds.addNode')} size="sm" disabled={toggle.isPending || full} onClick={() => run(node.id, true)}>
-                    {pendingId === node.id ? <Spinner size={14} /> : <Plus />}
+                  <IconButton label={t('customFeeds.addNode')} size="sm" disabled={toggle.isPending || full} onClick={() => run(node.slug, true)}>
+                    {pendingSlug === node.slug ? <Spinner size={14} /> : <Plus />}
                   </IconButton>
                 )}
               </div>

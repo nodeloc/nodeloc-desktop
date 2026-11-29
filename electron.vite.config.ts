@@ -48,6 +48,8 @@ function buildCsp(isDev: boolean): string {
 
 export default defineConfig({
   main: {
+    // The parser ships nested modules referenced by relative paths. Keep them together in the main bundle.
+    build: { externalizeDeps: { exclude: ['html-react-parser'] } },
     resolve: { alias: { '@shared': sharedDir } }
   },
   preload: {

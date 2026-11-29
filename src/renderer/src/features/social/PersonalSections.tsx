@@ -1,37 +1,34 @@
-import { Lock, Rss } from 'lucide-react'
+import { Layers, Lock } from 'lucide-react'
 import { useTranslation } from 'react-i18next'
 import { NodeIcon } from '../../components/NodeIcon'
 import { SkeletonCircle, SkeletonGroup, SkeletonLine } from '../../components/Skeleton'
 import { SidebarLink, SidebarSection } from '../../layout/SidebarNav'
+import { useIsSignedIn } from '../account/use-session'
 import { paths } from '../../lib/routes'
 import { CreateCustomFeedButton } from '../custom-feeds/CreateCustomFeedButton'
 import styles from './PersonalSections.module.css'
-import { useCustomFeeds, useRecentlyVisitedNodes } from './use-personal-nav'
-
-const RECENT_LIMIT = 8
+import { useCustomFeeds, useFrequentNodes } from './use-personal-nav'
 
 /** Home sidebar: nodes the signed-in user opened lately. */
 export function RecentNodesSection(): React.JSX.Element {
   const { t } = useTranslation()
-  const recent = useRecentlyVisitedNodes()
+  const recent = useFrequentNodes()
 
   let body: React.JSX.Element
   if (recent.data) {
-    const nodes = recent.data.communities.slice(0, RECENT_LIMIT)
+    const nodes = recent.data
     body =
       nodes.length > 0 ? (
         <>
           {nodes.map((node) => (
             <SidebarLink
-              key={node.id}
+              key={node.slug}
               to={paths.node(node.slug)}
               end={false}
               icon={
                 <NodeIcon
                   name={node.name}
-                  color={node.color}
-                  logo={node.uploaded_logo}
-                  logoDark={node.uploaded_logo_dark}
+                  color={node.color.replace(/^#/, '')}
                   size={18}
                 />
               }
@@ -49,13 +46,14 @@ export function RecentNodesSection(): React.JSX.Element {
     body = <SectionSkeleton />
   }
 
-  return <SidebarSection title={t('social.recentlyVisited')}>{body}</SidebarSection>
+  return <SidebarSection title={t('social.frequentNodes')}>{body}</SidebarSection>
 }
 
 /** Home sidebar: the signed-in user's custom feeds. */
 export function CustomFeedsSection(): React.JSX.Element {
   const { t } = useTranslation()
   const feeds = useCustomFeeds()
+  const signedIn = useIsSignedIn()
 
   let body: React.JSX.Element
   if (feeds.data) {
@@ -67,7 +65,7 @@ export function CustomFeedsSection(): React.JSX.Element {
             <SidebarLink
               key={feed.id}
               to={paths.customFeed(feed.username, feed.slug)}
-              icon={<Rss strokeWidth={2.5} style={{ color: feedColor(feed.color) }} />}
+              icon={<Layers strokeWidth={2} style={{ color: feedColor(feed.color) }} />}
               trailing={
                 <span className={styles.trailing} title={t('social.feedNodes', { value: feed.node_count })}>
                   {feed.private && <Lock aria-label={t('social.privateFeed')} />}
@@ -89,9 +87,8 @@ export function CustomFeedsSection(): React.JSX.Element {
   }
 
   return (
-    <SidebarSection title={t('social.customFeeds')}>
-      {body}
-      <CreateCustomFeedButton />
+    <SidebarSection title={t('social.customFeeds')} action={<CreateCustomFeedButton />}>
+      {signedIn && body}
     </SidebarSection>
   )
 }

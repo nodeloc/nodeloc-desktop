@@ -1,9 +1,11 @@
+import { useQueryClient } from '@tanstack/react-query'
+import type { AuthState } from '@shared/bridge'
 import { useEffect, useRef } from 'react'
 import { matchPath, useLocation, useNavigate } from 'react-router'
 import { useCategoryIndex } from '../../api/site'
 import type { TopicView } from '../../api/types'
 import { paths } from '../../lib/routes'
-import { useRequireSignIn } from '../account/use-session'
+import { AUTH_STATE_KEY, useRequireSignIn } from '../account/use-session'
 import { useComposer } from '../composer/composer-store'
 import { useVisitedTopics } from '../feed/visited-store'
 import { useActiveTopic } from '../reader/reader-store'
@@ -26,6 +28,7 @@ export function ShortcutsHost(): React.JSX.Element {
   const location = useLocation()
   const categories = useCategoryIndex()
   const requireSignIn = useRequireSignIn()
+  const client = useQueryClient()
 
   // The listener is registered once; it reads the latest values through this ref.
   const latest = useRef({ navigate, pathname: location.pathname, categories, requireSignIn })
@@ -38,6 +41,12 @@ export function ShortcutsHost(): React.JSX.Element {
   useEffect(() => {
     const record = (topic: TopicView | null): void => {
       if (!topic) return
+      const auth = client.getQueryData<AuthState>(AUTH_STATE_KEY)
+      if (auth?.status === 'signedIn') {
+        void client.invalidateQueries({ queryKey: ['recent-topics', auth.username] })
+        return
+      }
+      if (auth?.status !== 'signedOut') return
       useVisitedTopics.getState().recordTopic({
         id: topic.id,
         title: topic.title,
@@ -52,7 +61,7 @@ export function ShortcutsHost(): React.JSX.Element {
     return useActiveTopic.subscribe((state, previous) => {
       if (state.topic !== previous.topic) record(state.topic)
     })
-  }, [])
+  }, [client])
 
   useEffect(() => {
     let pendingG = 0
@@ -76,7 +85,7 @@ export function ShortcutsHost(): React.JSX.Element {
       if (event.ctrlKey && !event.shiftKey && !event.altKey && !event.metaKey) {
         if (key === ',') {
           event.preventDefault()
-          navigate(paths.settings())
+          if (pathname !== '/settings') navigate(paths.settings())
         } else if (key.toLowerCase() === 'n') {
           event.preventDefault()
           if (requireSignIn()) useComposer.getState().openNewTopic({ categoryId: currentNodeId(pathname, categories) })
@@ -113,7 +122,11 @@ export function ShortcutsHost(): React.JSX.Element {
         case 'R': {
           const topic = useActiveTopic.getState().topic
           const onTopic = matchPath('/t/:topicId/*', pathname)
-          if (!topic || !onTopic || Number(onTopic.params.topicId) !== topic.id) return
+          if (!topic || !(document.querySelector('[data-topic-detail]') || Number(onTopic?.params.topicId) === topic.id)) {
+            const refresh = document.querySelector<HTMLButtonElement>('[data-refresh-topics]')
+            if (refresh) { event.preventDefault(); refresh.click() }
+            return
+          }
           event.preventDefault()
           if (!requireSignIn()) return
           const postNumber = selectedPostNumber()

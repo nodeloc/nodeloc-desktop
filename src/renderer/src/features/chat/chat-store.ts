@@ -1,5 +1,5 @@
 import { create } from 'zustand'
-import type { ChatMessage } from './types'
+import type { ChatMessage, TimelineMessage } from './types'
 
 /**
  * A thread open in the detail panel. `threadId` is null for a thread that is
@@ -14,6 +14,7 @@ export interface OpenThread {
 export type ChatPanelView = 'threads' | 'info'
 
 interface ChatState {
+  loaded: { key: string; messages: TimelineMessage[] } | null
   panel: ChatPanelView
   thread: OpenThread | null
   /** The channel on screen and whether its newest message is visible; unread counts skip it. */
@@ -27,6 +28,7 @@ interface ChatState {
 }
 
 export const useChatStore = create<ChatState>((set) => ({
+  loaded: null,
   panel: 'threads',
   thread: null,
   viewing: null,

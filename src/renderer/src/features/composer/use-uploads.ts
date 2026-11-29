@@ -33,39 +33,24 @@ interface QueueCallbacks {
   failedDetached: (name: string, message: string) => void
 }
 
-/** The server allows 10 uploads a minute per user; keep one in reserve. */
-const UPLOADS_PER_MINUTE = 9
-const WINDOW_MS = 60_000
 const CONCURRENCY = 2
 
 const IMAGE_EXTENSIONS = /^(png|jpe?g|gif|webp|avif|bmp|svg|heic|heif|ico|tiff?)$/i
-const VIDEO_EXTENSIONS = /^(mp4|mov|webm|mkv|m4v|ogv|avi)$/i
-const AUDIO_EXTENSIONS = /^(mp3|ogg|oga|wav|m4a|flac|aac|opus)$/i
-
-/** Start times of recent uploads, shared by every editor: the limit is per account. */
-const recentStarts: number[] = []
 
 let nextJobId = 0
 
-/** Milliseconds until another upload may start. */
-function slotDelay(now: number): number {
-  while (recentStarts.length > 0 && now - recentStarts[0] >= WINDOW_MS) recentStarts.shift()
-  return recentStarts.length < UPLOADS_PER_MINUTE ? 0 : recentStarts[0] + WINDOW_MS - now
-}
-
-/** Discourse's Markdown for an upload: images with their size, video/audio by kind, anything else as an attachment. */
+/** Emit the Markdown syntax understood by the v1 post renderer. */
 export function uploadMarkdown(upload: UploadResult): string {
+  if ('videoSha1' in upload) return `[video id=${upload.videoSha1}]`
   const extension = upload.extension ?? upload.original_filename.split('.').pop() ?? ''
   const filename = upload.original_filename.replace(/[[\]|]/g, '')
   const name = filename.replace(/\.[^.]+$/, '') || filename
-  if (VIDEO_EXTENSIONS.test(extension)) return `![${name}|video](${upload.short_url})`
-  if (AUDIO_EXTENSIONS.test(extension)) return `![${name}|audio](${upload.short_url})`
   if (IMAGE_EXTENSIONS.test(extension) || (upload.width && upload.height)) {
     const width = upload.thumbnail_width ?? upload.width
     const height = upload.thumbnail_height ?? upload.height
     return width && height ? `![${name}|${width}x${height}](${upload.short_url})` : `![${name}](${upload.short_url})`
   }
-  return `[${filename}|attachment](${upload.short_url})`
+  return `[${filename}](${upload.url}${upload.url.includes('?') ? '&' : '?'}name=${encodeURIComponent(upload.original_filename)})`
 }
 
 /**
@@ -88,7 +73,6 @@ class UploadQueue {
   callbacks: QueueCallbacks = { changed: () => undefined, describe: () => '', failedDetached: () => undefined }
   attached = false
   private jobs: Job[] = []
-  private timer: ReturnType<typeof setTimeout> | undefined
 
   snapshot(): UploadItem[] {
     return this.jobs.map(({ id, file, status, error }) => ({ id, name: file.name, status, error }))
@@ -120,16 +104,9 @@ class UploadQueue {
   }
 
   private pump(): void {
-    clearTimeout(this.timer)
     for (const job of this.jobs) {
       if (job.status !== 'queued') continue
       if (this.jobs.filter((other) => other.status === 'uploading').length >= CONCURRENCY) return
-      const delay = slotDelay(Date.now())
-      if (delay > 0) {
-        this.timer = setTimeout(() => this.pump(), delay + 50)
-        return
-      }
-      recentStarts.push(Date.now())
       job.status = 'uploading'
       this.callbacks.changed()
       void this.run(job)
@@ -182,7 +159,6 @@ export interface Uploads {
 /**
  * Composer uploads: a placeholder goes in at the caret right away and is
  * replaced by the upload's Markdown, or removed with a retryable error.
- * Throttled below the server's per-minute limit.
  */
 export function useUploads({ insertPlaceholders, update }: UseUploadsOptions): Uploads {
   const { t } = useTranslation()

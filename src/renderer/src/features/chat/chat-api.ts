@@ -1,164 +1,144 @@
-import type { FormField, QueryValue } from '@shared/api'
-import { apiRequest, isApiErrorKind } from '../../api/client'
-import type {
-  ChatChannel,
-  ChatChannelsData,
-  ChatThread,
-  MessagesResponse,
-  MyChannelsResponse,
-  RawChatChannel,
-  SendMessageResponse,
-  ThreadsResponse,
-  UserSearchResult
-} from './types'
+import { mentionCandidates } from '../composer/candidates'
+import { apiRequest } from '../../api/client'
+import { htmlToText, isImageUpload } from './chat-text'
+import type { ChatChannel, ChatChannelsData, ChatMessage, ChatSystemEvent, ChatUpload, MessagesResponse, SendMessageResponse, UserSearchResult } from './types'
 
 export const CHANNELS_KEY = ['chat', 'channels'] as const
-
-/** The server silently caps larger pages. */
 export const PAGE_SIZE = 50
-/** Thread lists are capped at 10 per request. */
-export const THREADS_PAGE_SIZE = 10
 
-const NO_TRACKING = { unread_count: 0, mention_count: 0 }
-
-function withTracking(channels: RawChatChannel[] | undefined, response: MyChannelsResponse): ChatChannel[] {
-  const tracking = response.tracking?.channel_tracking ?? {}
-  return (channels ?? []).map((channel) => ({ ...channel, tracking: { ...NO_TRACKING, ...tracking[String(channel.id)] } }))
+interface Conversation {
+  id: number
+  name?: string
+  slug?: string
+  source_name?: string
+  source_description?: string
+  description?: string
+  member_count?: number
+  members?: string[]
+  owner_me?: boolean
+  staff_only?: boolean
+  joined?: boolean
+  unread_count: number
+  mention_count?: number
+  last_message_at: string
+  excerpt?: string
+  muted: boolean
+}
+export interface Direct extends Conversation {
+  with: string
+  avatar?: string | null
+}
+export interface DirectCursor { before: string; before_id: number }
+export function fetchDirects(cursor?: DirectCursor) {
+  return apiRequest<{ conversations: Direct[]; next?: DirectCursor | null }>({
+    path: '/api/v1/messages', query: { before: cursor?.before, before_id: cursor?.before_id, limit: PAGE_SIZE }
+  })
 }
 
-/** Followed channels and DMs with their unread counts. Falls back to the public list on older servers. */
+export function directChannel(username: string, item?: Direct): ChatChannel {
+  return {
+    ...channel(item ?? { id: 0, name: username, unread_count: 0, muted: false, last_message_at: '' }),
+    peer: username, title: username, chatable_type: 'DirectMessage',
+    chatable: { users: [{ id: 0, username, avatar_template: item?.avatar ?? '' }] }
+  }
+}
+
+function channel(item: Conversation): ChatChannel {
+  return {
+    id: item.id, title: item.name || item.members?.join(', ') || item.slug || String(item.id), slug: item.slug,
+    sourceName: item.source_name, sourceDescription: item.source_description, staffOnly: item.staff_only, groupOwner: item.owner_me,
+    description: item.description, chatable_type: item.members ? 'Group' : 'Category',
+    memberships_count: item.member_count,
+    tracking: { unread_count: item.unread_count, mention_count: item.mention_count ?? 0 },
+    current_user_membership: { muted: item.muted, following: item.joined ?? true },
+    last_message: item.last_message_at ? { id: 0, created_at: item.last_message_at, excerpt: item.excerpt } : null
+  }
+}
+
 export async function fetchChannels(): Promise<ChatChannelsData> {
-  let response: MyChannelsResponse
-  try {
-    response = await apiRequest<MyChannelsResponse>({ path: '/chat/api/me/channels', priority: 'foreground' })
-  } catch (error) {
-    if (!isApiErrorKind(error, 'notFound')) throw error
-    const fallback = await apiRequest<{ channels?: RawChatChannel[] } | RawChatChannel[]>({
-      path: '/chat/api/channels',
-      priority: 'foreground'
-    })
-    const channels = Array.isArray(fallback) ? fallback : (fallback.channels ?? [])
-    response = {
-      public_channels: channels.filter((channel) => channel.chatable_type !== 'DirectMessage'),
-      direct_message_channels: channels.filter((channel) => channel.chatable_type === 'DirectMessage')
+  const overview = await apiRequest<{ channels: Conversation[]; groups: Conversation[]; directs: Direct[]; unread_count: number }>({ path: '/api/v1/chat' })
+  return {
+    publicChannels: (overview.channels ?? []).map(channel),
+    directChannels: [...(overview.directs ?? []).map(item => directChannel(item.with, item)), ...(overview.groups ?? []).map(channel)],
+    unreadTotal: overview.unread_count
+  }
+}
+
+interface WireMessage {
+  event?: ChatSystemEvent
+  id: number
+  from_me: boolean
+  sender: string
+  avatar?: string | null
+  html: string
+  created_at: string
+  deleted?: boolean
+  reply?: { id: number; sender: string; excerpt: string }
+}
+interface Page {
+  messages: WireMessage[]
+  next_before?: number
+  conversation_id?: number
+  last_read_id?: number
+  unread_count?: number
+}
+function adapt(message: WireMessage, channelId: number): ChatMessage {
+  return {
+    event: message.event, id: message.id, chat_channel_id: channelId, from_me: message.from_me,
+    user: { id: 0, username: message.sender, avatar_template: message.avatar ?? '' },
+    message: htmlToText(message.html), cooked: message.html, created_at: message.created_at,
+    deleted_at: message.deleted ? message.created_at : null,
+    in_reply_to: message.reply && {
+      id: message.reply.id, excerpt: message.reply.excerpt, user: { id: 0, username: message.reply.sender, avatar_template: '' }
     }
   }
-  const busIds = response.meta?.message_bus_last_ids
+}
+function messagesPath(channelId: number, peer?: string): string {
+  return peer ? '/api/v1/messages/' + encodeURIComponent(peer) : '/api/v1/chat/channels/' + channelId + '/messages'
+}
+
+export interface MessagesQuery { direction?: 'past' | 'future'; targetMessageId?: number }
+export async function fetchMessages(channelId: number, peer?: string, query: MessagesQuery = {}): Promise<MessagesResponse> {
+  const target = query.targetMessageId
+  const around = target !== undefined && !query.direction
+  const page = await apiRequest<Page>({
+    path: messagesPath(channelId, peer),
+    query: { limit: PAGE_SIZE, read: 0, before: query.direction === 'past' ? target : undefined,
+      after: around ? Math.max(0, target - 1) : query.direction === 'future' ? target : undefined }, priority: 'user'
+  })
   return {
-    publicChannels: withTracking(response.public_channels, response),
-    directChannels: withTracking(response.direct_message_channels, response),
-    busIds: { newChannel: busIds?.new_channel ?? -1, userTrackingState: busIds?.user_tracking_state ?? -1 }
+    messages: page.messages.map(item => adapt(item, page.conversation_id ?? channelId)),
+    meta: { can_load_more_past: around || Boolean(page.next_before), can_load_more_future: (around || query.direction === 'future') && page.messages.length >= PAGE_SIZE,
+      last_read_id: page.unread_count === 0 ? undefined : page.last_read_id }
   }
 }
 
-/** One channel, for links to channels the user doesn't follow. */
-export async function fetchChannel(channelId: number): Promise<ChatChannel> {
-  const response = await apiRequest<{ channel: RawChatChannel }>({ path: `/chat/api/channels/${channelId}`, priority: 'user' })
-  return { ...response.channel, tracking: { ...NO_TRACKING } }
-}
-
-export interface MessagesQuery {
-  direction?: 'past' | 'future'
-  targetMessageId?: number
-}
-
-export function fetchMessages(channelId: number, threadId: number | undefined, query: MessagesQuery = {}): Promise<MessagesResponse> {
-  const params: Record<string, QueryValue> = {
-    page_size: PAGE_SIZE,
-    direction: query.direction,
-    target_message_id: query.targetMessageId
-  }
-  // Without a target, a thread opens at its latest messages, like a channel.
-  if (threadId !== undefined && query.targetMessageId === undefined) params.fetch_from_last_message = true
-  return apiRequest<MessagesResponse>({
-    path: threadId === undefined
-      ? `/chat/api/channels/${channelId}/messages`
-      : `/chat/api/channels/${channelId}/threads/${threadId}/messages`,
-    query: params,
-    priority: 'user'
+export interface SendInput { message: string; uploads: ChatUpload[]; inReplyToId?: number }
+export async function sendMessage(channelId: number, peer: string | undefined, input: SendInput): Promise<SendMessageResponse> {
+  const attachments = input.uploads.map(upload => {
+    const name = (upload.original_filename || 'file').replace(/[\[\]\\]/g, '\\$&')
+    return (isImageUpload(upload) ? '!' : '') + '[' + name + '](<' + upload.url.replace(/>/g, '%3E') + '>)'
   })
-}
-
-export interface SendInput {
-  message: string
-  uploadIds: number[]
-  inReplyToId?: number
-  threadId?: number
-  stagedId: string
-}
-
-/** `POST /chat/{channelId}` — the only send endpoint. */
-export function sendMessage(channelId: number, input: SendInput): Promise<SendMessageResponse> {
-  const form: FormField[] = [
-    ['message', input.message],
-    ['staged_id', input.stagedId]
-  ]
-  if (input.inReplyToId !== undefined) form.push(['in_reply_to_id', input.inReplyToId])
-  if (input.threadId !== undefined) form.push(['thread_id', input.threadId])
-  for (const id of input.uploadIds) form.push(['upload_ids[]', id])
-  return apiRequest<SendMessageResponse>({ method: 'POST', path: `/chat/${channelId}`, form, priority: 'user' })
-}
-
-export function editMessage(channelId: number, messageId: number, message: string, uploadIds: number[]): Promise<unknown> {
-  const form: FormField[] = [['message', message]]
-  for (const id of uploadIds) form.push(['upload_ids[]', id])
-  return apiRequest({ method: 'PUT', path: `/chat/api/channels/${channelId}/messages/${messageId}`, form, priority: 'user' })
-}
-
-export function deleteMessage(channelId: number, messageId: number): Promise<unknown> {
-  return apiRequest({ method: 'DELETE', path: `/chat/api/channels/${channelId}/messages/${messageId}`, priority: 'user' })
-}
-
-export function restoreMessage(channelId: number, messageId: number): Promise<unknown> {
-  return apiRequest({ method: 'PUT', path: `/chat/api/channels/${channelId}/messages/${messageId}/restore`, priority: 'user' })
-}
-
-export function reactToMessage(channelId: number, messageId: number, emoji: string, add: boolean): Promise<unknown> {
-  return apiRequest({
-    method: 'PUT',
-    path: `/chat/${channelId}/react/${messageId}`,
-    form: [
-      ['emoji', emoji],
-      ['react_action', add ? 'add' : 'remove']
-    ],
-    priority: 'user'
+  const raw = [input.message, ...attachments].filter(Boolean).join('\n\n')
+  const result = await apiRequest<{ message: WireMessage }>({
+    method: 'POST', path: messagesPath(channelId, peer), json: { raw, reply_to: input.inReplyToId }, priority: 'user'
   })
+  return { message: adapt(result.message, channelId) }
+}
+
+export function deleteMessage(messageId: number): Promise<unknown> {
+  return apiRequest({ method: 'DELETE', path: '/api/v1/chat/messages/' + messageId, priority: 'user' })
 }
 
 export function markChannelRead(channelId: number, messageId: number): Promise<unknown> {
-  return apiRequest({
-    method: 'PUT',
-    path: `/chat/api/channels/${channelId}/read`,
-    query: { message_id: messageId },
-    priority: 'background'
-  })
+  return apiRequest({ method: 'PUT', path: '/api/v1/chat/conversations/' + channelId + '/read', json: { message_id: messageId }, priority: 'background' })
 }
 
-export function markThreadRead(channelId: number, threadId: number): Promise<unknown> {
-  return apiRequest({ method: 'PUT', path: `/chat/api/channels/${channelId}/threads/${threadId}/read`, priority: 'background' })
-}
-
-export function fetchThreads(channelId: number, offset: number): Promise<ThreadsResponse> {
-  return apiRequest<ThreadsResponse>({
-    path: `/chat/api/channels/${channelId}/threads`,
-    query: { limit: THREADS_PAGE_SIZE, offset },
-    priority: 'foreground'
-  })
-}
-
-export async function fetchThread(channelId: number, threadId: number): Promise<ChatThread> {
-  return (await apiRequest<{ thread: ChatThread }>({ path: `/chat/api/channels/${channelId}/threads/${threadId}`, priority: 'user' }))
-    .thread
-}
-
-export async function createDirectMessage(usernames: string[]): Promise<RawChatChannel> {
-  const form: FormField[] = usernames.map((username) => ['target_usernames[]', username] as const)
-  form.push(['upsert', true])
-  return (await apiRequest<{ channel: RawChatChannel }>({ method: 'POST', path: '/chat/api/direct-message-channels', form, priority: 'user' }))
-    .channel
+export async function createGroup(usernames: string[]): Promise<number> {
+  const result = await apiRequest<{ group: { id: number } }>({ method: 'POST', path: '/api/v1/chat/groups', json: { usernames }, priority: 'user' })
+  return result.group.id
 }
 
 export async function searchUsers(term: string): Promise<UserSearchResult[]> {
-  return (await apiRequest<{ users?: UserSearchResult[] }>({ path: '/u/search/users.json', query: { term, limit: 10 }, priority: 'user' }))
-    .users ?? []
+  return (await mentionCandidates(term.replace(/^@/, ''))).users
 }

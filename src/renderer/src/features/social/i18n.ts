@@ -3,9 +3,9 @@ import { defineMessages } from '../../i18n/define'
 export default defineMessages({
   'zh-CN': {
     newTopic: '发布新话题',
-    recentlyVisited: '最近访问',
+    frequentNodes: '常去节点',
     recentEmpty: '还没有访问过节点',
-    customFeeds: '自定义 Feed',
+    customFeeds: '自定义信息流',
     customFeedsEmpty: '还没有自定义 Feed',
     privateFeed: '私有 Feed',
     feedNodes: '{{value}} 个节点',
@@ -20,7 +20,7 @@ export default defineMessages({
   },
   en: {
     newTopic: 'New topic',
-    recentlyVisited: 'Recently visited',
+    frequentNodes: 'Frequently visited nodes',
     recentEmpty: 'No nodes visited yet',
     customFeeds: 'Custom feeds',
     customFeedsEmpty: 'No custom feeds yet',

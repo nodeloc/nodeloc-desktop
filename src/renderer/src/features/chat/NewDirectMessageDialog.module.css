@@ -10,11 +10,12 @@
   background: var(--surface);
 }
 
-.search:focus-within {
-  border-color: var(--accent);
+.search:has(.input:focus) {
+  border-color: var(--focus-border);
 }
 
 .input {
+  --field-focus-indicator: none;
   flex: 1;
   min-width: 0;
   border: none;

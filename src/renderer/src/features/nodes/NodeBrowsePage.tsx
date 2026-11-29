@@ -1,177 +1,137 @@
-import { ChevronRight, Compass } from 'lucide-react'
-import { useMemo, useState } from 'react'
+import { useQuery } from '@tanstack/react-query'
+import { Compass, Plus } from 'lucide-react'
+import { useState } from 'react'
 import { useTranslation } from 'react-i18next'
-import { Link } from 'react-router'
-import type { NodesResponse } from '../../api/types'
+import { CreateNodeButton } from './CreateNodeDialog'
+import { useSite } from '../../api/site'
+import { nodeSummary } from '../../api/v1-nodes'
 import { Button } from '../../components/Button'
-import { Spinner } from '../../components/Spinner'
-import { SkeletonGroup, SkeletonLine } from '../../components/Skeleton'
-import { formatCount } from '../../lib/format'
-import { paths } from '../../lib/routes'
-import styles from './NodeBrowse.module.css'
+import { useCurrentUser, useAuthState } from '../account/use-session'
+import { memberNodeQuery } from '../social/member-nodes'
+import { useJoinedNodes } from '../social/use-joined-nodes'
 import { NodeCard, NodeCardSkeletons, NodeGrid } from './NodeCard'
-import { InlineRetry, NodeLoadError } from './NodeLoadError'
-import type { NodeGroup } from './types'
-import { useInView } from './use-in-view'
-import {
-  SECTION_PREVIEW_COUNT,
-  uniqueNodes,
-  useMoreRecommended,
-  useNodesOverview,
-  useSectionPreview
-} from './use-node-directory'
+import { NodeLoadError } from './NodeLoadError'
+import { useNodesOverview } from './use-node-directory'
+import styles from '../feed/TopicList.module.css'
+import browse from './NodeBrowse.module.css'
 
-/** `/nodes`: recommended nodes, then a preview of every section. */
-export function NodeBrowsePage(): React.JSX.Element {
+export function NodeBrowsePage() {
   const { t } = useTranslation()
+  const site = useSite()
   const overview = useNodesOverview()
-  // The scroll container is the root for lazy section previews.
-  const [scroller, setScroller] = useState<HTMLDivElement | null>(null)
-
-  const groups = useMemo(
-    () =>
-      Object.values(overview.data?.grouped ?? {})
-        .filter((group) => group.total_count > 0)
-        .sort((a, b) => (a.category.position ?? 0) - (b.category.position ?? 0)),
-    [overview.data]
+  const joined = useJoinedNodes()
+  const user = useCurrentUser()
+  const auth = useAuthState()
+  const signedIn = auth.status === 'signedIn'
+  const relations = useQuery({
+    ...memberNodeQuery(auth.username),
+    enabled: signedIn && !!auth.username
+  })
+  const [filter, setFilter] = useState('recommended')
+  const [section, setSection] = useState('')
+  const [q, setQ] = useState('')
+  const [visible, setVisible] = useState(48)
+  const categories = site.data?.categories ?? []
+  const groups = categories.filter((node) => !node.parent_category_id)
+  const nodes = categories.filter((node) => node.parent_category_id)
+  const managed = new Set(
+    relations.data?.joined.filter((node) => node.owner || node.role === 'owner' || node.role === 'moderator').map((node) => node.slug)
   )
-
-  let body: React.JSX.Element
-  if (overview.data) {
-    body = (
-      <>
-        <RecommendedSection overview={overview.data} />
-        {groups.map((group) => (
-          <SectionPreview key={group.category.id} group={group} root={scroller} />
-        ))}
-      </>
-    )
-  } else if (overview.isError) {
-    body = <NodeLoadError error={overview.error} onRetry={() => void overview.refetch()} />
-  } else {
-    body = (
-      <section className={styles.section}>
-        <SkeletonGroup>
-          <SkeletonLine width={0.16} height={18} />
-        </SkeletonGroup>
-        <NodeCardSkeletons count={9} />
-      </section>
-    )
+  const chosen =
+    filter === 'joined'
+      ? (joined.data?.communities ?? [])
+      : filter === 'managed'
+        ? nodes.filter((node) => managed.has(node.slug) || (user && node.user_id === user.id)).map(nodeSummary)
+        : filter === 'recommended' && !q && !section
+          ? (overview.data?.recommended ?? [])
+          : (filter === 'newSort'
+              ? nodes.sort((a, b) => Date.parse(b.created_at ?? '') - Date.parse(a.created_at ?? ''))
+              : nodes.sort((a, b) => (b.member_count ?? 0) - (a.member_count ?? 0))
+            ).map(nodeSummary)
+  const search = q.trim().toLocaleLowerCase()
+  const results = chosen.filter(
+    (node) =>
+      (!section || String(node.parent_category_id) === section) &&
+      (!search || (node.slug + ' ' + node.name + ' ' + (node.description ?? '')).toLocaleLowerCase().includes(search))
+  )
+  const filters = ['recommended', ...(signedIn ? ['joined', 'managed'] : []), 'newSort', 'byMembers']
+  const counts: Record<string, number | undefined> = {
+    joined: relations.data?.joined.length, managed: relations.data ? managed.size : undefined
   }
-
+  const currentQuery = filter === 'recommended' && !q && !section ? overview : filter === 'joined' ? joined : site
   return (
     <section className={styles.page}>
       <header className={styles.toolbar}>
         <h1 className={styles.title}>
           <Compass />
-          <span className={styles.titleText}>{t('nav.browseNodes')}</span>
+          {t('deskFeed.directory')}
         </h1>
+        <span className={styles.subtitle}>{t('deskFeed.nodeNote')}</span>
+        <div className={styles.actions}>
+          <input
+            type="search"
+            aria-label={t('deskFeed.searchNodes')}
+            placeholder={t('deskFeed.searchNodes')}
+            className={styles.search}
+            value={q}
+            onChange={(e) => {
+              setQ(e.target.value)
+              setVisible(48)
+            }}
+          />
+          <CreateNodeButton className={styles.compose}>
+            <Plus />
+            {t('deskFeed.createNode')}
+          </CreateNodeButton>
+        </div>
       </header>
-      <div ref={setScroller} className={styles.scroller}>
-        <div className={styles.content}>
-          <p className={styles.intro}>{t('nodes.browse.subtitle')}</p>
-          {body}
+      <div className={styles.nav}>
+        {filters.map((key) => (
+          <button
+            key={key}
+            className={styles.tab}
+            aria-pressed={filter === key}
+            onClick={() => {
+              setFilter(key)
+              setVisible(48)
+            }}
+          >
+            {t('deskFeed.' + key)} {counts[key]}
+          </button>
+        ))}
+        <div className={browse.groups} role="group" aria-label={t('deskFeed.nodeGroup')}>
+          {[{ id: '', name: t('deskFeed.all') }, ...groups].map(group =>
+            <button type="button" key={group.id} aria-pressed={section === String(group.id)}
+              onClick={() => { setSection(String(group.id)); setVisible(48) }}>{group.name}</button>)}
         </div>
       </div>
-    </section>
-  )
-}
-
-function RecommendedSection({ overview }: { overview: NodesResponse }): React.JSX.Element {
-  const { t, i18n } = useTranslation()
-  const first = overview.recommended_meta
-  const [wantsMore, setWantsMore] = useState(false)
-  const more = useMoreRecommended(wantsMore, first.offset + first.limit)
-
-  const nodes = useMemo(
-    () => uniqueNodes([overview.recommended, ...(more.data?.pages.map((page) => page.recommended) ?? [])]),
-    [overview.recommended, more.data]
-  )
-  const hasMore = more.data ? more.hasNextPage : first.has_more
-
-  const loadMore = (): void => {
-    if (!wantsMore) setWantsMore(true)
-    else if (more.data) void more.fetchNextPage()
-    else void more.refetch()
-  }
-
-  return (
-    <section className={styles.section}>
-      <header className={styles.sectionHeader}>
-        <h2 className={styles.sectionTitle}>
-          {t('nodes.browse.recommended')}
-          {first.total > 0 && <span className={styles.sectionCount}>{formatCount(first.total, i18n.language)}</span>}
-        </h2>
-      </header>
-      {nodes.length > 0 ? (
-        <NodeGrid>
-          {nodes.map((node) => (
-            <NodeCard key={node.id} node={node} />
-          ))}
-        </NodeGrid>
-      ) : (
-        <p className={styles.muted}>{t('nodes.browse.empty')}</p>
-      )}
-      {(hasMore || more.isError) && (
-        <div className={styles.footer}>
-          {more.isFetching ? (
-            <Spinner size={24} />
+      <div className={browse.scroller}>
+        <div className={browse.directory}>
+          {currentQuery.isPending ? (
+            <NodeCardSkeletons count={8} />
+          ) : currentQuery.isError ? (
+            <NodeLoadError error={currentQuery.error} onRetry={() => void currentQuery.refetch()} />
           ) : (
-            <Button size="sm" onClick={loadMore}>
-              {more.isError ? `${t('nodes.loadMoreFailed')} · ${t('common.retry')}` : t('nodes.loadMore')}
-            </Button>
+            <>
+              <NodeGrid>
+                {results.slice(0, visible).map((node) => (
+                  <NodeCard
+                    key={node.id}
+                    node={node}
+                    group={groups.find((g) => g.id === node.parent_category_id)?.name}
+                  />
+                ))}
+              </NodeGrid>
+              {!results.length && <p className={browse.muted}>{t('deskFeed.noResults')}</p>}
+              {results.length > visible && (
+                <div className={browse.footer}>
+                  <Button onClick={() => setVisible((n) => n + 48)}>{t('nodes.loadMore')}</Button>
+                </div>
+              )}
+            </>
           )}
         </div>
-      )}
-    </section>
-  )
-}
-
-function SectionPreview({ group, root }: { group: NodeGroup; root: Element | null }): React.JSX.Element {
-  const { t, i18n } = useTranslation()
-  const { category, total_count: total } = group
-  const [anchor, setAnchor] = useState<HTMLElement | null>(null)
-  const inView = useInView(anchor, root, '600px')
-
-  // Fetch once the section nears the viewport, then keep it.
-  const [seen, setSeen] = useState(false)
-  if (inView && !seen) setSeen(true)
-  const preview = useSectionPreview(category.id, seen)
-
-  let content: React.JSX.Element
-  if (preview.data) {
-    content =
-      preview.data.communities.length > 0 ? (
-        <NodeGrid>
-          {preview.data.communities.map((node) => (
-            <NodeCard key={node.id} node={node} />
-          ))}
-        </NodeGrid>
-      ) : (
-        <p className={styles.muted}>{t('nodes.browse.sectionEmpty')}</p>
-      )
-  } else if (preview.isError) {
-    content = <InlineRetry error={preview.error} onRetry={() => void preview.refetch()} />
-  } else {
-    content = <NodeCardSkeletons count={Math.min(Math.max(total, 1), SECTION_PREVIEW_COUNT)} />
-  }
-
-  return (
-    <section ref={setAnchor} className={styles.section}>
-      <header className={styles.sectionHeader}>
-        <div className={styles.sectionHeading}>
-          <h2 className={styles.sectionTitle}>
-            <span className={styles.dot} style={{ background: `#${category.color}` }} aria-hidden="true" />
-            {category.name}
-          </h2>
-          {category.description_text && <p className={styles.sectionDescription}>{category.description_text}</p>}
-        </div>
-        <Link to={paths.nodeGroup(category.id)} className={styles.sectionLink}>
-          {t('nodes.browse.viewAll', { value: formatCount(total, i18n.language) })}
-          <ChevronRight strokeWidth={2.5} />
-        </Link>
-      </header>
-      {content}
+      </div>
     </section>
   )
 }

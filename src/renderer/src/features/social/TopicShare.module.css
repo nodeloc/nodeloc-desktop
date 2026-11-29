@@ -1,0 +1,84 @@
+.share {
+  display: inline-flex;
+  align-items: center;
+}
+.share > div > button {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 5px 7px;
+  border: 0;
+  background: transparent;
+  color: var(--muted-62);
+  font: inherit;
+  cursor: pointer;
+}
+.form {
+  display: grid;
+  gap: 12px;
+}
+.form label {
+  display: grid;
+  gap: 5px;
+}
+.form input:not([type='radio']),
+.form textarea {
+  box-sizing: border-box;
+  width: 100%;
+  padding: 8px;
+  border: 1px solid var(--divider);
+  border-radius: 7px;
+  background: var(--bg);
+  color: var(--text);
+  font: inherit;
+}
+.choices {
+  display: flex;
+  gap: 8px;
+}
+.choices [aria-pressed='true'] {
+  color: var(--link);
+  background: var(--selected);
+}
+.nodes {
+  display: grid;
+  gap: 3px;
+  max-height: 180px;
+  overflow: auto;
+}
+.nodes label,
+.nodes a {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  padding: 6px;
+  color: var(--text);
+}
+.source {
+  display: grid;
+  gap: 6px;
+  padding: 12px;
+  border: 1px solid var(--divider);
+  border-radius: 9px;
+  text-decoration: none;
+  color: var(--text);
+  background: var(--bg);
+  margin: 6px 0;
+}
+.source img {
+  max-height: 160px;
+  max-width: 100%;
+  border-radius: 6px;
+}
+.sourceLine,
+.unavailable,
+.source small,
+.form small {
+  font-size: 12px;
+  color: var(--muted-62);
+}
+.sourceLine {
+  display: block;
+  margin: 3px 0;
+  text-decoration: none;
+}

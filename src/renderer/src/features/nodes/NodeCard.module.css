@@ -101,3 +101,76 @@ div.description {
 .stats svg {
   font-size: 14px;
 }
+
+.grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(min(225px, 100%), 1fr));
+  gap: 14px;
+}
+.card {
+  position: relative;
+  gap: 5px;
+  padding: 0 14px 12px;
+  overflow: hidden;
+  background: var(--card);
+  border: 1px solid var(--divider);
+  border-radius: 14px;
+}
+.card::before {
+  content: '';
+  height: 46px;
+  display: block;
+  margin: 0 -14px;
+  background: linear-gradient(
+    120deg,
+    color-mix(in srgb, var(--node-color, var(--accent)) 35%, var(--bg)),
+    color-mix(in srgb, var(--node-color, var(--accent)) 12%, var(--bg))
+  );
+}
+.top {
+  display: flex;
+  align-items: flex-end;
+  justify-content: space-between;
+  margin-top: -23px;
+  z-index: 1;
+}
+.top > :first-child {
+  box-shadow: 0 0 0 3px var(--card);
+  border-radius: 12px;
+}
+.top button {
+  border-radius: 18px;
+  min-height: 24px;
+  height: 24px;
+  font-size: 12px;
+}
+.identity {
+  flex-direction: row;
+  flex: none;
+  align-items: baseline;
+  gap: 6px;
+  margin-top: 3px;
+}
+.name {
+  font-weight: 700;
+}
+.slug {
+  color: var(--muted-62);
+}
+.description {
+  height: 38px;
+  min-height: 0;
+}
+.stats {
+  gap: 8px;
+  align-items: center;
+}
+.group {
+  margin-left: auto;
+  border-radius: 10px;
+  padding: 1px 7px;
+  background: var(--surface);
+  color: var(--muted-72);
+  font-size: 11px;
+  font-weight: 700;
+}

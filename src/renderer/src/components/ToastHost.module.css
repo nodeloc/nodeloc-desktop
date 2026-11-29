@@ -1,6 +1,6 @@
 .host {
   position: fixed;
-  top: calc(var(--titlebar-height) + var(--space-4));
+  bottom: 36px;
   left: 50%;
   z-index: 1000;
   transform: translateX(-50%);
@@ -17,8 +17,8 @@
   border-radius: var(--radius-pill);
   font-size: 14px;
   font-weight: 500;
-  color: var(--text);
-  background: color-mix(in srgb, var(--surface) 92%, transparent);
+  color: #fff;
+  background: #202729;
   box-shadow: var(--elevation-lg);
   backdrop-filter: blur(16px);
   pointer-events: auto;
@@ -26,16 +26,18 @@
 }
 
 .toast[data-tone='success'] svg {
-  color: var(--success);
+  color: #82deb3;
 }
 
 .toast[data-tone='danger'] svg {
-  color: var(--danger);
+  color: #ff9f99;
 }
 
 @keyframes toast-in {
   from {
     opacity: 0;
-    transform: translateY(-8px);
+    transform: translateY(8px);
   }
 }
+
+.toast button { border: 0; border-radius: 999px; padding: 2px 5px; color: #fff; background: transparent; font-size: 13px; font-weight: 700; text-decoration: underline; }

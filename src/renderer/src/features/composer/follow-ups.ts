@@ -1,7 +1,7 @@
 import { create } from 'zustand'
 import { showToast } from '../../components/toast-store'
 
-export type FollowUpKind = 'redEnvelope' | 'lottery'
+export type FollowUpKind = 'redEnvelope' | 'lottery' | 'trade'
 
 /** Work that attaches to a post after it's created (red envelope, lottery). */
 export interface FollowUpTask {

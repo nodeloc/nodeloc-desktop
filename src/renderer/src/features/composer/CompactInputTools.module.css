@@ -1,0 +1,7 @@
+.tools { position: relative; display: inline-flex; align-items: center; gap: 2px; }
+.anchor { position: relative; display: flex; }
+.people { position: absolute; z-index: 8; bottom: calc(100% + 8px); right: 0; display: grid; width: 210px; max-height: 250px; overflow: auto; gap: 2px; padding: 6px; border: 1px solid var(--divider); border-radius: 10px; background: var(--bg); box-shadow: var(--elevation-md); }
+.people input { min-width: 0; padding: 5px 8px; background: var(--surface); color: var(--text); border: 1px solid var(--divider); border-radius: 6px; }
+.people button { width: 100%; text-align: left; background: transparent; border: 0; color: var(--text); padding: 4px 8px; }
+.people button:hover { background: var(--hover); }
+.people span { color: var(--muted-62); padding: 4px; }

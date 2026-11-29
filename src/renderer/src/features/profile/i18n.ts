@@ -1,10 +1,13 @@
 import { defineMessages } from '../../i18n/define'
+import type { ProfileTab } from '../../lib/routes'
 
 export default defineMessages({
   'zh-CN': {
     title: '个人资料',
+    private: '仅本人可见',
     cardTitle: '@{{username}} 的资料',
     viewFullProfile: '查看完整资料',
+    moderate: '版主操作',
     moreActions: '更多操作',
     report: '举报',
     screen: {
@@ -16,13 +19,13 @@ export default defineMessages({
       levels: {
         normal: { label: '正常', description: '正常显示该用户的内容和通知' },
         mute: { label: '静音', description: '不接收该用户触发的通知' },
-        ignore: { label: '忽略', description: '隐藏该用户的内容和通知' }
+        ignore: { label: '屏蔽', description: '屏蔽该用户的互动' }
       },
       durations: { day: '1 天', week: '7 天', month: '30 天', forever: '永久' },
       saved: {
         normal: '已取消屏蔽 {{username}}',
         mute: '已静音 {{username}}',
-        ignore: '已忽略 {{username}}'
+        ignore: '已屏蔽 {{username}}'
       }
     },
     invite: {
@@ -61,13 +64,16 @@ export default defineMessages({
       tl4: '领导者'
     },
     joined: '{{date}} 加入',
+    rank: '段位和等级', statsTitle: '其他统计',
     lastSeen: '最近在线 {{time}}',
     followers: '粉丝',
     following: '关注',
     energy: '能量',
     stats: {
       topics: '主题',
-      replies: '回复',
+      replies: '评论',
+      bookmarks: '收藏',
+      nodes: '节点',
       likesReceived: '获赞',
       likesGiven: '点赞',
       daysVisited: '访问天数',
@@ -77,11 +83,13 @@ export default defineMessages({
     tabs: {
       activity: '动态',
       topics: '主题',
-      replies: '回复',
+      replies: '评论',
+      bookmarks: '收藏',
+      nodes: '节点',
       likes: '赞',
       points: '能量',
-      badges: '徽章'
-    },
+      badges: '成就'
+    } satisfies Record<ProfileTab, string>,
     actions: {
       topic: '发布了主题',
       reply: '回复了',
@@ -114,8 +122,10 @@ export default defineMessages({
   },
   en: {
     title: 'Profile',
+    private: 'Only visible to the account owner',
     cardTitle: '@{{username}} profile',
     viewFullProfile: 'View full profile',
+    moderate: 'Moderator actions',
     moreActions: 'More actions',
     report: 'Report',
     screen: {
@@ -127,13 +137,13 @@ export default defineMessages({
       levels: {
         normal: { label: 'Normal', description: 'Show this user’s content and notifications normally' },
         mute: { label: 'Mute', description: 'Do not receive notifications triggered by this user' },
-        ignore: { label: 'Ignore', description: 'Hide this user’s content and notifications' }
+        ignore: { label: 'Block', description: 'Block interactions with this user' }
       },
       durations: { day: '1 day', week: '7 days', month: '30 days', forever: 'Forever' },
       saved: {
         normal: 'No longer blocking {{username}}',
         mute: 'Muted {{username}}',
-        ignore: 'Ignored {{username}}'
+        ignore: 'Blocked {{username}}'
       }
     },
     invite: {
@@ -172,13 +182,16 @@ export default defineMessages({
       tl4: 'Leader'
     },
     joined: 'Joined {{date}}',
+    rank: 'Rank and level', statsTitle: 'More statistics',
     lastSeen: 'Last seen {{time}}',
     followers: 'Followers',
     following: 'Following',
     energy: 'Energy',
     stats: {
       topics: 'Topics',
-      replies: 'Replies',
+      replies: 'Comments',
+      bookmarks: 'Saved',
+      nodes: 'Nodes',
       likesReceived: 'Likes received',
       likesGiven: 'Likes given',
       daysVisited: 'Days visited',
@@ -188,10 +201,12 @@ export default defineMessages({
     tabs: {
       activity: 'Activity',
       topics: 'Topics',
-      replies: 'Replies',
+      replies: 'Comments',
+      bookmarks: 'Saved',
+      nodes: 'Nodes',
       likes: 'Likes',
       points: 'Energy',
-      badges: 'Badges'
+      badges: 'Achievements'
     },
     actions: {
       topic: 'Posted a topic',

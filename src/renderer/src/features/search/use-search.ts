@@ -1,104 +1,94 @@
 import { useInfiniteQuery, useQuery } from '@tanstack/react-query'
 import { useEffect, useMemo, useState } from 'react'
 import { apiRequest } from '../../api/client'
-import { useCategoryIndex, type CategoryIndex } from '../../api/site'
-import type { Category, DirectoryApp, SearchPost, SearchResponse, TopicListItem } from '../../api/types'
-import type { AppsDirectoryResponse, SearchResult, UserSearchResponse } from './types'
+import { useCategoryIndex } from '../../api/site'
+import type { BasicUser, Category, DirectoryApp, SearchPost } from '../../api/types'
+import { topicItem, type ApiTopic } from '../../api/v1-topics'
+import type { AppsDirectoryResponse, SearchResult } from './types'
+import type { PostQuery } from './search-query'
 
-/** Discourse stops full-page search at page 10. */
-const MAX_SEARCH_PAGE = 10
-/** Nodes needed before local name matching stops topping up the results. */
-const MIN_NODE_RESULTS = 3
-const MAX_LOCAL_NODES = 30
-/** Guards the apps loop if `total` ever disagrees with the pages. */
-const MAX_APP_PAGES = 10
+interface ApiSearchNode { slug: string; name: string; color: string; description: string; member_count: number }
+export type SearchNode = Pick<Category, 'slug' | 'name' | 'color' | 'description_text' | 'description_excerpt' |
+  'uploaded_logo' | 'uploaded_logo_dark' | 'parent_category_id'> & { id?: number; topic_count?: number }
 
-/** Full-page search (`/search.json`): post hits joined to their topics, 50 per page. */
-export function useSearchPosts(query: string, enabled = true) {
+interface SearchPage {
+  topics: ApiTopic[]
+  posts: Array<{ id: number; topic_id: number; post_number: number; created_at: string; upvotes: number; author: string; blurb: string; excerpt: string }>
+  nodes: ApiSearchNode[]
+  users: Array<{ username: string; name: string; avatar?: string | null }>
+  tags: Array<{ name: string; label: string; topic_count: number }>
+  has_more: boolean
+  next_page?: number
+}
+
+function searchPage(query: PostQuery, type: string, page = 1) {
+  return apiRequest<SearchPage>({ path: '/api/v1/search', query: { q: query.q, node: query.node, sort: query.sort, type, page }, priority: 'user' })
+}
+
+export function useSearchPosts(query: PostQuery, scope: 'topics' | 'posts' = 'posts') {
+  const index = useCategoryIndex()
   const search = useInfiniteQuery({
-    queryKey: ['search', query],
-    initialPageParam: 1,
-    queryFn: ({ pageParam }) =>
-      apiRequest<SearchResponse>({
-        path: '/search.json',
-        query: { q: query, page: pageParam > 1 ? pageParam : undefined },
-        priority: 'user'
-      }),
-    getNextPageParam: (lastPage, _pages, lastPageParam) =>
-      lastPage.grouped_search_result.more_full_page_results && lastPage.posts.length > 0 && lastPageParam < MAX_SEARCH_PAGE
-        ? lastPageParam + 1
-        : undefined,
-    enabled,
+    queryKey: ['search', query.q, query.node, query.sort, scope], initialPageParam: 1,
+    queryFn: ({ pageParam }) => searchPage(query, scope, pageParam),
+    getNextPageParam: (page) => page.has_more ? page.next_page : undefined,
     staleTime: 60_000
   })
-
-  const merged = useMemo(() => {
-    const topics = new Map<number, TopicListItem>()
-    const posts: SearchPost[] = []
+  const results = useMemo(() => {
     const seen = new Set<number>()
+    const items: SearchResult[] = []
     for (const page of search.data?.pages ?? []) {
-      for (const topic of page.topics) topics.set(topic.id, topic)
-      for (const post of page.posts) {
-        if (seen.has(post.id)) continue
-        seen.add(post.id)
-        posts.push(post)
+      const topics = new Map(page.topics.map((t) => [t.id, topicItem(t, index)]))
+      for (const hit of page.posts) {
+        const id = scope === 'topics' ? hit.topic_id : hit.id
+        const date = scope === 'topics' ? (topics.get(hit.topic_id)?.created_at ?? hit.created_at) : hit.created_at
+        if (seen.has(id) || (query.since !== undefined && Date.parse(date) < query.since)) continue
+        seen.add(id)
+        const post: SearchPost = { ...hit, username: hit.author, avatar_template: '', like_count: hit.upvotes }
+        post.blurb = hit.excerpt ?? hit.blurb
+        if (scope === 'topics') post.post_number = 1
+        items.push({ post, topic: topics.get(hit.topic_id) })
       }
     }
-    const results: SearchResult[] = posts.map((post) => ({ post, topic: topics.get(post.topic_id) }))
-    // Discourse reports problems such as a too-short term here with a 200.
-    const serverError = search.data?.pages[0]?.grouped_search_result.error ?? null
-    return { results, serverError }
-  }, [search.data])
-
-  return { ...search, ...merged }
+    return items
+  }, [index, scope, search.data, query.since])
+  return { ...search, results }
 }
 
-/**
- * Header quick search (`/search/query.json`). For guests the full-page
- * endpoint never returns categories or users; this one does.
- */
-export function useQuickSearch(term: string, enabled = true) {
-  return useQuery({
-    queryKey: ['search-quick', term],
-    queryFn: () => apiRequest<SearchResponse>({ path: '/search/query.json', query: { term }, priority: 'user' }),
-    enabled,
-    staleTime: 60_000
-  })
+function userResult(user: SearchPage['users'][number]): BasicUser {
+  return { id: 0, username: user.username, name: user.name, avatar_template: user.avatar ?? '' }
 }
 
-/** Quick-search nodes, topped up by matching node names locally when the server finds few. */
-export function useNodeResults(text: string) {
-  const quick = useQuickSearch(text)
+export function useNodeResults(text: string, preview = false) {
   const index = useCategoryIndex()
-  const nodes = useMemo(() => mergeNodes(quick.data?.categories ?? [], index, text), [quick.data, index, text])
-  return { ...quick, nodes }
-}
-
-function mergeNodes(found: Category[], index: CategoryIndex | undefined, text: string): Category[] {
-  // The site index carries logos and descriptions the search payload may omit.
-  const nodes = found.map((category) => index?.byId.get(category.id) ?? category)
-  if (nodes.length >= MIN_NODE_RESULTS || !index) return nodes
-
-  const needle = text.trim().toLowerCase()
-  const seen = new Set(nodes.map((node) => node.id))
-  for (const category of index.list) {
-    if (nodes.length >= MAX_LOCAL_NODES) break
-    if (!category.parent_category_id || seen.has(category.id)) continue
-    if (category.name.toLowerCase().includes(needle) || category.slug.toLowerCase().includes(needle)) {
-      nodes.push(category)
-    }
-  }
-  return nodes
-}
-
-/** User search; works for guests. */
-export function useUserSearch(term: string) {
-  return useQuery({
-    queryKey: ['search-users', term],
-    queryFn: () =>
-      apiRequest<UserSearchResponse>({ path: '/u/search/users.json', query: { term, limit: 20 }, priority: 'user' }),
+  const query = useInfiniteQuery({
+    queryKey: ['search-nodes', text, preview], initialPageParam: 1,
+    queryFn: ({ pageParam }) => searchPage({ q: text }, preview ? 'all' : 'nodes', pageParam),
+    getNextPageParam: (page, _pages, previous) => !preview && page.has_more ? previous + 1 : undefined,
     staleTime: 60_000
   })
+  const nodes: SearchNode[] = (query.data?.pages ?? []).flatMap(page => page.nodes.map(node =>
+    index?.bySlug.get(node.slug) ?? { slug: node.slug, name: node.name, color: node.color, description_text: node.description }
+  ))
+  return { ...query, nodes, tags: query.data?.pages[0]?.tags ?? [], users: (query.data?.pages[0]?.users ?? []).map(userResult) }
+}
+
+export function useTagResults(text: string) {
+  return useInfiniteQuery({
+    queryKey: ['search-tags', text], initialPageParam: 1,
+    queryFn: ({ pageParam }) => searchPage({ q: text }, 'tags', pageParam),
+    getNextPageParam: page => page.has_more ? page.next_page : undefined,
+    staleTime: 60_000
+  })
+}
+
+export function useUserSearch(term: string) {
+  const query = useInfiniteQuery({
+    queryKey: ['search-users', term], initialPageParam: 1,
+    queryFn: ({ pageParam }) => searchPage({ q: term }, 'users', pageParam),
+    getNextPageParam: (page, _pages, previous) => page.has_more ? previous + 1 : undefined,
+    staleTime: 60_000
+  })
+  return { ...query, users: (query.data?.pages ?? []).flatMap((page) => page.users.map(userResult)) }
 }
 
 /** The whole apps directory, filtered locally. It's a few dozen apps over 0-based pages. */
@@ -112,7 +102,7 @@ export function useAppsDirectory() {
 
 async function fetchAllApps(): Promise<DirectoryApp[]> {
   const apps: DirectoryApp[] = []
-  for (let page = 0; page < MAX_APP_PAGES; page++) {
+  for (let page = 0; ; page++) {
     const response = await apiRequest<AppsDirectoryResponse>({
       path: '/apps/directory.json',
       query: { page: page > 0 ? page : undefined },

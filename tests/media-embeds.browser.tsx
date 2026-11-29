@@ -1,6 +1,7 @@
 import { createElement } from 'react'
 import { renderToStaticMarkup } from 'react-dom/server.browser'
 import { parseMediaEmbed } from '../src/shared/media-embed'
+import { siteAttachmentKind } from '../src/shared/site-attachment'
 import { renderChildren } from '../src/renderer/src/features/content/render-dom'
 import { sanitizeCooked } from '../src/renderer/src/features/content/sanitize'
 
@@ -15,6 +16,7 @@ export function runTests(): string[] {
   )
 
   const fixtures: [string, string, string][] = [
+    ['Native v1 YouTube placeholder', '<div class="video-embed" data-provider="youtube" data-video-id="dQw4w9WgXcQ"><a href="https://youtu.be/dQw4w9WgXcQ">video</a></div>', 'youtube-nocookie.com'],
     ['YouTube current Discourse placeholder', '<div class="lazy-video-container" data-provider-name="youtube" data-video-id="dQw4w9WgXcQ"></div>', 'youtube-nocookie.com'],
     ['YouTube legacy provider attribute', '<div class="lazy-video-container" data-provider="youtube" data-video-id="dQw4w9WgXcQ"></div>', 'youtube-nocookie.com'],
     ['YouTube lazyYT', '<div class="lazyYT" data-youtube-id="dQw4w9WgXcQ"></div>', 'youtube-nocookie.com'],
@@ -66,6 +68,17 @@ export function runTests(): string[] {
   check('Inline links remain inline', render('<p>Watch <a href="https://youtu.be/dQw4w9WgXcQ">this</a> later.</p>').querySelectorAll('iframe').length === 0)
   check('Text surrounding iframe survives', render('<p>Before<iframe src="https://player.bilibili.com/player.html?bvid=BV1B7411m7LV"></iframe>After</p>').body.textContent?.includes('Before') && render('<p>Before<iframe src="https://player.bilibili.com/player.html?bvid=BV1B7411m7LV"></iframe>After</p>').body.textContent?.includes('After'))
   check('Ordinary onebox retained', render('<aside class="onebox" data-onebox-src="https://example.com"><h3>Example</h3></aside>').querySelector('aside')?.textContent === 'Example')
+  const gif = 'https://static.nodeloc.com/original/94/clip.GIF?signature=abc'
+  const preview = render(`<p><a class="onebox" href="${gif}">${gif}</a></p>`)
+  check('A NodeLoc GIF onebox renders its signed image directly', preview.querySelector('img')?.src === gif && !preview.querySelector('a'))
+  const cooked = render(`<aside class="onebox" data-onebox-src="${gif}"><header class="source"><img src="/favicon.ico"></header><h3>Clip</h3></aside>`)
+  check('A cooked image onebox renders its original image rather than the source favicon', cooked.querySelector('img')?.src === gif)
+  check('A named inline image link keeps its text', render(`<p>Download <a href="${gif}">the animation</a>.</p>`).querySelector('a')?.textContent === 'the animation')
+  check('NodeLoc upload links with an opaque name go through the file save dialog',
+    siteAttachmentKind(new URL('https://nodeloc.com/secure-uploads/token')) === 'file')
+  check('Ordinary pages and external image hosts stay on their usual navigation paths',
+    [ 'https://www.nodeloc.com/permissions', 'https://unrelated.nodeloc.com/file.png', 'https://static.nodeloc.com.example/file.png',
+      'https://user@static.nodeloc.com/file.png', 'https://static.nodeloc.com:444/file.png' ].every(href => siteAttachmentKind(new URL(href)) === null))
   check('Other lazy providers retain link fallback', render('<div class="lazy-video-container" data-provider-name="vimeo" data-video-id="12345"></div>').querySelector('a')?.href === 'https://vimeo.com/12345')
   return passed
 }

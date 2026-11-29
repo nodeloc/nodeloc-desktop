@@ -1,5 +1,5 @@
 import { X } from 'lucide-react'
-import { useEffect, useLayoutEffect, useRef, useState, type CSSProperties, type ReactNode } from 'react'
+import { useId, useLayoutEffect, useRef, useState, type CSSProperties, type ReactNode } from 'react'
 import { createPortal } from 'react-dom'
 import { useTranslation } from 'react-i18next'
 import { cx } from '../lib/cx'
@@ -35,26 +35,49 @@ export function Dialog({
 }: DialogProps): React.JSX.Element | null {
   const { t } = useTranslation()
   const panel = useRef<HTMLDivElement>(null)
+  const titleId = useId()
   const [anchorStyle, setAnchorStyle] = useState<CSSProperties>()
 
-  useEffect(() => {
-    if (!open) return
-    const previous = document.activeElement as HTMLElement | null
-    const focusable = panel.current?.querySelector<HTMLElement>('input, textarea, button:not([data-dialog-close]), [tabindex]')
-    ;(focusable ?? panel.current)?.focus()
-
+  const handlers = useRef({ dismissible, onClose })
+  useLayoutEffect(() => { handlers.current = { dismissible, onClose } }, [dismissible, onClose])
+  // Children with autoFocus run during commit, so remember the opener before rendering the portal.
+  const opener = useRef<HTMLElement | null>(null)
+  if (open && !panel.current && document.activeElement instanceof HTMLElement) opener.current = document.activeElement
+  useLayoutEffect(() => {
+    const dialog = panel.current
+    if (!open || !dialog) return
+    const previous = opener.current
+    const controls = () => Array.from(dialog.querySelectorAll<HTMLElement>(
+      'a[href],button,input,textarea,select,[tabindex],[contenteditable="true"]'
+    )).filter(el => el.tabIndex >= 0 && !el.matches(':disabled') && !el.closest('[hidden],[inert]') &&
+      el.getClientRects().length > 0 && getComputedStyle(el).visibility !== 'hidden')
+    if (!dialog.contains(document.activeElement)) {
+      const first = controls().find(el => !el.hasAttribute('data-dialog-close'))
+      ;(first ?? controls()[0] ?? dialog).focus()
+    }
     const onKeyDown = (event: KeyboardEvent): void => {
-      if (event.key === 'Escape' && dismissible) {
+      const modals = document.querySelectorAll('[aria-modal="true"]')
+      if (event.defaultPrevented || modals[modals.length - 1] !== dialog) return
+      if (event.key === 'Escape' && handlers.current.dismissible) {
+        event.preventDefault()
         event.stopPropagation()
-        onClose()
+        handlers.current.onClose()
+      } else if (event.key === 'Tab') {
+        const elements = controls()
+        const edge = event.shiftKey ? elements[0] : elements.at(-1)
+        if (!elements.length || !dialog.contains(document.activeElement) || document.activeElement === dialog || document.activeElement === edge) {
+          event.preventDefault()
+          const target = event.shiftKey ? elements.at(-1) : elements[0]
+          ;(target ?? dialog).focus()
+        }
       }
     }
-    window.addEventListener('keydown', onKeyDown, true)
+    window.addEventListener('keydown', onKeyDown)
     return () => {
-      window.removeEventListener('keydown', onKeyDown, true)
-      previous?.focus?.()
+      window.removeEventListener('keydown', onKeyDown)
+      if (previous?.isConnected) previous.focus({ preventScroll: true })
     }
-  }, [open, dismissible, onClose])
+  }, [open])
 
   useLayoutEffect(() => {
     if (!open || !anchor) return
@@ -103,6 +126,7 @@ export function Dialog({
         role="dialog"
         aria-modal="true"
         aria-label={bare && typeof title === 'string' ? title : undefined}
+        aria-labelledby={!bare && title ? titleId : undefined}
         data-dialog-variant={bare ? 'bare' : 'default'}
         data-dialog-position={anchor ? 'anchored' : 'centered'}
         data-positioned={!anchor || anchorStyle ? '' : undefined}
@@ -111,7 +135,7 @@ export function Dialog({
       >
         {!bare && (title || dismissible) && (
           <header className={styles.header}>
-            <h2 className={styles.title}>{title}</h2>
+            <h2 className={styles.title} id={titleId}>{title}</h2>
             {dismissible && (
               <IconButton label={t('common.close')} size="sm" onClick={onClose} data-dialog-close>
                 <X />

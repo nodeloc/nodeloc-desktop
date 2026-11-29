@@ -1,7 +1,6 @@
 import { useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { Button } from '../../components/Button'
-import { Dialog } from '../../components/Dialog'
 import { cx } from '../../lib/cx'
 import form from './ComposerForm.module.css'
 import { useComposerOverlay } from './composer-overlay'
@@ -10,58 +9,46 @@ import {
   defaultPoll,
   POLL_MAXIMUM_OPTIONS,
   validatePoll,
-  type PollChart,
+  POLL_MAXIMUM_COUNT,
   type PollConfig,
   type PollResults,
   type PollType
 } from './poll-markdown'
 
-const TYPES: readonly PollType[] = ['regular', 'multiple', 'number', 'ranked_choice']
+const TYPES: readonly PollType[] = ['regular', 'multiple']
 const RESULTS: readonly PollResults[] = ['always', 'on_vote', 'on_close', 'staff_only']
-const CHARTS: readonly PollChart[] = ['bar', 'pie']
 
 interface PollBuilderDialogProps {
   /** Polls already in the post, to name the new one uniquely. */
-  existingPolls: number
+  existingNames: string[]
   /** Pass a stable callback: the dialog re-focuses when it changes. */
   onClose: () => void
   onInsert: (markdown: string) => void
 }
 
 /** Builds `[poll]` Markdown (COMP-09) with the poll plugin's own validation rules. */
-export function PollBuilderDialog({ existingPolls, onClose, onInsert }: PollBuilderDialogProps): React.JSX.Element {
+export function PollBuilderDialog({ existingNames, onClose, onInsert }: PollBuilderDialogProps): React.JSX.Element {
   const { t } = useTranslation()
   const [config, setConfig] = useState<PollConfig>(defaultPoll)
   const [attempted, setAttempted] = useState(false)
   useComposerOverlay(true)
 
   const set = (patch: Partial<PollConfig>): void => setConfig((current) => ({ ...current, ...patch }))
-  const problem = validatePoll(config)
-  const ranged = config.type === 'multiple' || config.type === 'number'
+  const problem = existingNames.length >= POLL_MAXIMUM_COUNT ? 'tooManyPolls' : validatePoll(config)
+  const ranged = config.type === 'multiple'
 
   const insert = (): void => {
     setAttempted(true)
     if (problem) return
-    onInsert(buildPollMarkdown(config, existingPolls > 0 ? `poll${existingPolls + 1}` : undefined))
+    let name = 'poll'
+    for (let suffix = 2; existingNames.includes(name); suffix++) name = 'poll' + suffix
+    onInsert(buildPollMarkdown(config, name === 'poll' ? undefined : name))
   }
 
   return (
-    <Dialog
-      open
-      onClose={onClose}
-      width={520}
-      title={t('composer.poll.title')}
-      footer={
-        <>
-          <Button variant="ghost" onClick={onClose}>
-            {t('common.cancel')}
-          </Button>
-          <Button variant="primary" onClick={insert}>
-            {t('composer.poll.insert')}
-          </Button>
-        </>
-      }
-    >
+    <section aria-label={t('composer.poll.title')} data-poll-step onKeyDown={event => {
+      if (event.key === 'Escape') { event.stopPropagation(); onClose() }
+    }}>
       <div className={cx(form.stack)}>
         <div className={form.field}>
           <span className={form.label}>{t('composer.poll.type')}</span>
@@ -82,10 +69,9 @@ export function PollBuilderDialog({ existingPolls, onClose, onInsert }: PollBuil
 
         <label className={form.field}>
           <span className={form.label}>{t('composer.poll.pollTitle')}</span>
-          <input className={form.input} value={config.title} maxLength={255} onChange={(event) => set({ title: event.target.value })} />
+          <input autoFocus className={form.input} value={config.title} maxLength={255} onChange={(event) => set({ title: event.target.value })} />
         </label>
 
-        {config.type !== 'number' && (
           <label className={form.field}>
             <span className={form.label}>{t('composer.poll.options', { count: POLL_MAXIMUM_OPTIONS })}</span>
             <textarea
@@ -96,7 +82,6 @@ export function PollBuilderDialog({ existingPolls, onClose, onInsert }: PollBuil
               onChange={(event) => set({ optionsText: event.target.value })}
             />
           </label>
-        )}
 
         {ranged && (
           <div className={form.row}>
@@ -105,10 +90,10 @@ export function PollBuilderDialog({ existingPolls, onClose, onInsert }: PollBuil
               <input
                 className={form.input}
                 type="number"
-                min={0}
+                min={1}
                 inputMode="numeric"
                 value={config.min}
-                placeholder={config.type === 'number' ? '1' : '1'}
+                placeholder="1"
                 onChange={(event) => set({ min: event.target.value })}
               />
             </label>
@@ -120,24 +105,10 @@ export function PollBuilderDialog({ existingPolls, onClose, onInsert }: PollBuil
                 min={1}
                 inputMode="numeric"
                 value={config.max}
-                placeholder={config.type === 'number' ? '10' : t('composer.poll.maxDefault')}
+                placeholder={t('composer.poll.maxDefault')}
                 onChange={(event) => set({ max: event.target.value })}
               />
             </label>
-            {config.type === 'number' && (
-              <label className={form.field}>
-                <span className={form.label}>{t('composer.poll.step')}</span>
-                <input
-                  className={form.input}
-                  type="number"
-                  min={1}
-                  inputMode="numeric"
-                  value={config.step}
-                  placeholder="1"
-                  onChange={(event) => set({ step: event.target.value })}
-                />
-              </label>
-            )}
           </div>
         )}
 
@@ -152,18 +123,6 @@ export function PollBuilderDialog({ existingPolls, onClose, onInsert }: PollBuil
               ))}
             </select>
           </label>
-          {config.type !== 'number' && (
-            <label className={form.field}>
-              <span className={form.label}>{t('composer.poll.chartType')}</span>
-              <select className={form.select} value={config.chartType} onChange={(event) => set({ chartType: event.target.value as PollChart })}>
-                {CHARTS.map((value) => (
-                  <option key={value} value={value}>
-                    {t(`composer.poll.charts.${value}`)}
-                  </option>
-                ))}
-              </select>
-            </label>
-          )}
         </div>
 
         <label className={form.field}>
@@ -181,8 +140,11 @@ export function PollBuilderDialog({ existingPolls, onClose, onInsert }: PollBuil
             {t(`composer.poll.errors.${problem}`, { count: POLL_MAXIMUM_OPTIONS })}
           </p>
         )}
-        <p className={form.hint}>{t('composer.poll.permissionHint')}</p>
       </div>
-    </Dialog>
+      <div className={form.stepActions}>
+        <Button variant="ghost" onClick={onClose}>{t('common.cancel')}</Button>
+        <Button variant="primary" onClick={insert}>{t('composer.poll.insert')}</Button>
+      </div>
+    </section>
   )
 }

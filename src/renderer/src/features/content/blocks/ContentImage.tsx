@@ -12,8 +12,7 @@ interface ContentImageProps {
 
 /**
  * A post image. Reserves its box from the known width/height so text doesn't
- * jump as it loads, and opens the lightbox on click. Rendered as a span:
- * images sit inside paragraphs.
+ * jump as it loads, and opens the lightbox by mouse or keyboard.
  */
 export function ContentImage({ image, srcSet, images, index }: ContentImageProps): React.JSX.Element {
   const { t } = useTranslation()
@@ -21,9 +20,13 @@ export function ContentImage({ image, srcSet, images, index }: ContentImageProps
   const ratio = image.width && image.height ? `${image.width} / ${image.height}` : undefined
 
   return (
-    <span
+    <button
+      type="button"
       className={styles.frame}
       style={{ maxWidth: image.width ? `min(100%, ${image.width}px)` : undefined, aspectRatio: ratio }}
+      aria-label={image.alt ? `${t('content.image.open')} · ${image.alt}` : t('content.image.open')}
+      title={t('content.image.open')}
+      onClick={() => open(images, index)}
     >
       <img
         className={styles.image}
@@ -34,9 +37,7 @@ export function ContentImage({ image, srcSet, images, index }: ContentImageProps
         height={image.height}
         loading="lazy"
         draggable={false}
-        title={t('content.image.open')}
-        onClick={() => open(images, index)}
       />
-    </span>
+    </button>
   )
 }

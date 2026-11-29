@@ -1,14 +1,16 @@
-import { useSite } from '../../api/site'
+/** Limits used by the v1 topic and post handlers. Lengths count Unicode code points. */
+export const POST_LIMITS = { minTitleLength: 6, maxTitleLength: 255, minFirstPostLength: 8, maxPostLength: 99_999 }
 
-/** Used until `site.json` arrives; the server stays the authority either way. */
-const FALLBACK = { minTitleLength: 5, maxPostLength: 32_000 }
+export function bodyLength(raw: string): number {
+  return Array.from(raw.replace(/\r\n/g, '\n').trim()).length
+}
 
-/** Site length settings for client-side hints. */
-export function usePostLimits(): { minTitleLength: number; minPostLength?: number; maxPostLength: number } {
-  const site = useSite().data
-  return {
-    minTitleLength: site?.min_topic_title_length ?? FALLBACK.minTitleLength,
-    minPostLength: site?.min_post_length,
-    maxPostLength: site?.max_post_length ?? FALLBACK.maxPostLength
-  }
+export function titleLength(title: string): number {
+  return Array.from(title.trim().replace(/\s+/g, ' ')).length
+}
+
+/** Fenced code is literal. Elsewhere these former restrictions expose their contents to readers. */
+export function hasLegacyHiddenTags(raw: string): boolean {
+  const plain = raw.replace(/^(?:```|~~~)[\s\S]*?^(?:```|~~~)/gm, '')
+  return /\[(?:pay(?:\s+[^\]]*)?|reply|upvote)\]/i.test(plain)
 }

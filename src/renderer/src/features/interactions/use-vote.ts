@@ -1,7 +1,7 @@
 import { useCallback } from 'react'
 import { useTranslation } from 'react-i18next'
 import { ApiException, apiRequest } from '../../api/client'
-import type { Post, VoteDirection } from '../../api/types'
+import type { VoteDirection } from '../../api/types'
 import { useErrorMessage } from '../../api/use-error-message'
 import { showToast } from '../../components/toast-store'
 import { useRequireSignIn } from '../account/use-session'
@@ -20,46 +20,30 @@ export function applyVote(current: VoteSnapshot, next: VoteDirection): VoteSnaps
   }
 }
 
-function snapshotFromPost(post: Partial<Post>, fallback: VoteSnapshot): VoteSnapshot {
-  return {
-    score: post.vote_score ?? fallback.score,
-    count: post.vote_count ?? fallback.count,
-    direction: post.vote_direction ?? fallback.direction,
-    canVoteUp: post.can_vote_up ?? fallback.canVoteUp,
-    canVoteDown: post.can_vote_down ?? fallback.canVoteDown
-  }
-}
-
-/**
- * discourse-vote: `PUT /vote/posts/:id` with the direction to end in (so
- * repeating a request is harmless) and optionally which reaction. The
- * reactions toggle endpoint is deliberately not used: it skips the
- * downvote permission and daily limit checks.
- */
-export function useVote(): (postId: number, current: VoteSnapshot, direction: VoteDirection, reaction?: string) => Promise<void> {
+export function useVote(fromFeed = false): (postId: number, current: VoteSnapshot, direction: VoteDirection) => Promise<void> {
   const { t } = useTranslation()
   const errorMessage = useErrorMessage()
   const requireSignIn = useRequireSignIn()
   const patch = usePostOverrides((state) => state.patch)
 
   return useCallback(
-    async (postId, current, direction, reaction) => {
+    async (postId, current, direction) => {
       if (!requireSignIn()) return
       patch(postId, { vote: applyVote(current, direction) })
       try {
-        const post = await apiRequest<Partial<Post>>({
+        const post = await apiRequest<{ upvotes: number; downvotes: number; viewer_vote: number }>({
           method: 'PUT',
-          path: `/vote/posts/${postId}.json`,
-          form: reaction ? [['direction', direction], ['reaction', reaction]] : [['direction', direction]],
+          path: `/api/v1/posts/${postId}/vote`,
+          json: { value: weight(direction), from: fromFeed ? 'feed' : undefined },
           priority: 'user'
         })
-        patch(postId, { vote: snapshotFromPost(post ?? {}, applyVote(current, direction)) })
+        patch(postId, { vote: { ...current, score: post.upvotes - post.downvotes, count: post.upvotes + post.downvotes, direction: post.viewer_vote > 0 ? 'up' : post.viewer_vote < 0 ? 'down' : 'none' } })
       } catch (error) {
         patch(postId, { vote: current })
         const limited = error instanceof ApiException && error.error.kind === 'rateLimited' && direction === 'down'
         showToast(limited ? t('interactions.vote.downvoteLimit') : errorMessage(error), 'danger')
       }
     },
-    [requireSignIn, patch, errorMessage, t]
+    [fromFeed, requireSignIn, patch, errorMessage, t]
   )
 }

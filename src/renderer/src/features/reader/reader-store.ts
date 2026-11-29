@@ -14,6 +14,8 @@ export const useReaderSort = create<ReaderSortState>((set) => ({
 }))
 
 interface ReaderLayoutState {
+  fullWidth: boolean
+  toggleFullWidth: () => void
   /** The topic info pane beside the thread (stats, participants, related). */
   showInfo: boolean
   toggleInfo: () => void
@@ -22,7 +24,9 @@ interface ReaderLayoutState {
 export const useReaderLayout = create<ReaderLayoutState>()(
   persist(
     (set) => ({
-      showInfo: true,
+      fullWidth: false,
+      toggleFullWidth: () => set((state) => ({ fullWidth: !state.fullWidth })),
+      showInfo: false,
       toggleInfo: () => set((state) => ({ showInfo: !state.showInfo }))
     }),
     { name: 'nodeloc.reader-layout' }

@@ -1,8 +1,10 @@
 .content {
   position: relative;
-  min-height: 280px;
-  overflow: hidden;
-  border-radius: var(--radius-lg);
+  min-height: 180px;
+  max-height: calc(100dvh - 28px);
+  overflow-y: auto;
+  box-shadow: 0 16px 48px rgb(15 26 28 / 22%), inset 0 0 0 1px var(--divider);
+  border-radius: 14px;
   background: var(--surface);
 }
 
@@ -23,3 +25,10 @@
   color: #ffffff !important;
   background: rgb(0 0 0 / 0.42) !important;
 }
+
+.note { display:flex; align-items:center; gap:8px; padding:8px 14px; border-top:1px solid var(--divider); font-size:12px; }
+.note input { flex:1; min-width:0; background:var(--surface); border:1px solid var(--divider); border-radius:5px; color:var(--text); padding:5px 8px; }
+.sharedNodes { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 8px; padding: 12px 0; }
+.sharedNodes h3 { width: 100%; margin: 0; color: var(--muted-62); font-size: 12px; }
+.sharedNodes a { color: var(--accent); }
+.content .sharedNodes { padding-inline: 14px; }

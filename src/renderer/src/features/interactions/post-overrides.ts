@@ -1,5 +1,5 @@
 import { create } from 'zustand'
-import type { Boost, Post, VoteDirection } from '../../api/types'
+import type { Post, VoteDirection } from '../../api/types'
 
 export interface VoteSnapshot {
   score: number
@@ -10,8 +10,8 @@ export interface VoteSnapshot {
 }
 
 /**
- * Changes made to one fetched copy of a post: a delete, a recover, a boost,
- * unlocked paid content. Replies loaded on demand live outside the query
+ * Changes made to one fetched copy of a post: a deletion, a recovery or
+ * unlocked content. Replies loaded on demand live outside the query
  * cache and aren't refetched, so these stay until a refetch hands the view a
  * new copy of the post, which already carries the server's state.
  */
@@ -19,8 +19,6 @@ export interface LocalPostState {
   base: Post
   deleted?: boolean
   cooked?: string
-  boosts?: Boost[]
-  canBoost?: boolean
 }
 
 /**
@@ -67,8 +65,6 @@ export interface ResolvedPost {
   /** Deleted in this session, so the post's own `can_recover` is out of date. */
   deletedHere: boolean
   cooked: string
-  boosts: Boost[] | undefined
-  canBoost: boolean
 }
 
 function resolve(post: Post, local: LocalPostState | undefined): ResolvedPost {
@@ -76,9 +72,7 @@ function resolve(post: Post, local: LocalPostState | undefined): ResolvedPost {
   return {
     deleted: fresh?.deleted ?? Boolean(post.deleted_post_placeholder || post.deleted_at || post.user_deleted),
     deletedHere: fresh?.deleted === true,
-    cooked: fresh?.cooked ?? post.cooked ?? '',
-    boosts: fresh?.boosts ?? post.boosts,
-    canBoost: fresh?.canBoost ?? post.can_boost ?? false
+    cooked: fresh?.cooked ?? post.cooked ?? ''
   }
 }
 

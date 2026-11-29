@@ -3,11 +3,10 @@ import { defineMessages } from '../../i18n/define'
 export default defineMessages({
   'zh-CN': {
     vote: {
-      pickUp: '选择一个赞的表情',
-      pickDown: '选择一个踩的表情',
       downvoteLimit: '今天的踩已用完，明天再来'
     },
     reactions: {
+      totals: '{{up}} 赞同，{{down}} 反对',
       open: '{{count}} 人回应，点击查看详情',
       title: '{{count}} 人回应',
       filter: '按表情筛选',
@@ -17,6 +16,7 @@ export default defineMessages({
       empty: '暂无回应'
     },
     bookmark: {
+      undo: '撤销',
       add: '收藏',
       remove: '取消收藏',
       added: '已保存书签',
@@ -126,11 +126,10 @@ export default defineMessages({
   },
   en: {
     vote: {
-      pickUp: 'Pick an upvote reaction',
-      pickDown: 'Pick a downvote reaction',
       downvoteLimit: 'You’ve used today’s downvotes'
     },
     reactions: {
+      totals: '{{up}} upvotes, {{down}} downvotes',
       open: '{{count}} reactions — view details',
       title: '{{count}} reactions',
       filter: 'Filter by reaction',
@@ -141,6 +140,7 @@ export default defineMessages({
     },
     bookmark: {
       add: 'Bookmark',
+      undo: 'Undo',
       remove: 'Remove bookmark',
       added: 'Bookmarked',
       removed: 'Bookmark removed'

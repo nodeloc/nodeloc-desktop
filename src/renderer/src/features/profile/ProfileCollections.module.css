@@ -1,0 +1,18 @@
+.list {
+  display: grid;
+  gap: 6px;
+  padding: var(--space-4);
+}
+.list a {
+  display: flex;
+  justify-content: space-between;
+  color: var(--text);
+  padding: 9px 12px;
+  border-bottom: 1px solid var(--divider);
+}
+.list a:hover {
+  background: var(--hover);
+}
+.list button {
+  justify-self: start;
+}

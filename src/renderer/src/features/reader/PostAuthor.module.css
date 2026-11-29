@@ -8,6 +8,7 @@
 .avatarLink {
   display: flex;
   flex: none;
+  border-radius: 50%;
 }
 
 .lines {

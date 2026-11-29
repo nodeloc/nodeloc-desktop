@@ -1,33 +1,22 @@
-export type HttpMethod = 'GET' | 'POST' | 'PUT' | 'DELETE'
+export type HttpMethod = 'GET' | 'POST' | 'PUT' | 'PATCH' | 'DELETE'
 
-/**
- * Scheduling class. `user` is a direct user action and is never held back;
- * `background` yields first when the API key budget runs low.
- */
+/** User actions take priority over screen loads and background refreshes. */
 export type RequestPriority = 'user' | 'foreground' | 'background'
 
 export type QueryPrimitive = string | number | boolean
 export type QueryValue = QueryPrimitive | readonly QueryPrimitive[] | null | undefined
 
-/**
- * One form field. Discourse needs ordered, repeatable keys
- * (`options[]=a&options[]=b`), which a plain object can't express.
- */
-export type FormField = readonly [name: string, value: QueryPrimitive]
-
 export interface ApiRequest {
   method?: HttpMethod
-  /** Site-relative path such as `/latest.json`. Absolute URLs are rejected. */
+  /** Dispatch this account-specific request only while this user is signed in. */
+  expectedUsername?: string
+  /** Site-relative path such as `/api/v1/topics`. Absolute URLs are rejected. */
   path: string
-  /** Array values repeat the key as given, so pass `post_ids[]` to get brackets. */
+  /** Array values repeat the query parameter. */
   query?: Record<string, QueryValue>
-  form?: readonly FormField[]
   json?: unknown
-  /**
-   * Plugin-specific request headers (e.g. discourse-checkin's). Only an
-   * allowlist in the main process is forwarded; everything else is dropped.
-   */
-  headers?: Record<string, string>
+  /** Reuse for retries of the same lottery ticket purchase. */
+  idempotencyKey?: string
   priority?: RequestPriority
   /** Defaults to 20 seconds. */
   timeoutMs?: number
@@ -59,6 +48,7 @@ export interface ApiError {
   status?: number
   serverMessage?: string
   errorType?: string
+  mergedInto?: { topicId: number; postNumber: number }
   retryAfterSeconds?: number
 }
 
@@ -78,14 +68,17 @@ export type UploadType =
   | 'category_background_dark'
 
 export interface UploadRequest {
+  expectedUsername?: string
   fileName: string
   mimeType: string
   data: ArrayBuffer
   uploadType: UploadType
 }
 
-/** `POST /uploads.json` response (synchronous upload). */
-export interface UploadResult {
+/** Uploaded file as used by the desktop composer. */
+export type UploadResult = UploadedFile | { videoSha1: string }
+
+export interface UploadedFile {
   id: number
   url: string
   short_url: string

@@ -1,24 +1,17 @@
 import { Heart, MessageCircle, MessagesSquare, SquarePen } from 'lucide-react'
-import { useMemo } from 'react'
 import { useTranslation } from 'react-i18next'
 import { Link } from 'react-router'
 import { useCategoryIndex } from '../../api/site'
-import { USER_ACTION, type Category, type UserAction } from '../../api/types'
+import type { Category } from '../../api/types'
+import type { ActivityItem } from './types'
 import { EmptyState } from '../../components/EmptyState'
 import { formatRelativeTime } from '../../lib/format'
 import { paths } from '../../lib/routes'
 import styles from './ActivityList.module.css'
-import { htmlToText } from './profile-text'
 import { LoadMoreFooter, RowsSkeleton, TabError } from './TabStates'
-import { actionKey, useUserActions, type ActivityTab } from './use-profile'
+import { useUserActions, type ActivityTab } from './use-profile'
 
 type ActionKind = 'topic' | 'reply' | 'like'
-
-const ACTION_KINDS: Partial<Record<number, ActionKind>> = {
-  [USER_ACTION.topic]: 'topic',
-  [USER_ACTION.reply]: 'reply',
-  [USER_ACTION.like]: 'like'
-}
 
 const ACTION_ICONS = { topic: SquarePen, reply: MessageCircle, like: Heart }
 
@@ -31,12 +24,13 @@ export function ActivityList({ username, tab }: { username: string; tab: Activit
   if (list.isError && list.actions.length === 0) {
     return <TabError error={list.error} onRetry={() => void list.refetch()} />
   }
-  if (list.actions.length === 0) return <EmptyState icon={<MessagesSquare />} title={t(`profile.empty.${tab}`)} />
+  if (list.private) return <EmptyState title={t('profile.private')} />
+  if (!list.hasNextPage && list.actions.length === 0) return <EmptyState icon={<MessagesSquare />} title={t(`profile.empty.${tab}`)} />
 
   return (
     <div className={styles.list}>
       {list.actions.map((action) => (
-        <ActivityRow key={actionKey(action)} action={action} category={categories?.byId.get(action.category_id)} />
+        <ActivityRow key={`${action.topic_id}:${action.post_number}`} action={action} kind={tab === 'likes' ? 'like' : action.post_number === 1 ? 'topic' : 'reply'} category={categories?.bySlug.get(action.node_slug)} />
       ))}
       <LoadMoreFooter
         hasNextPage={list.hasNextPage}
@@ -48,10 +42,9 @@ export function ActivityList({ username, tab }: { username: string; tab: Activit
   )
 }
 
-function ActivityRow({ action, category }: { action: UserAction; category?: Category }): React.JSX.Element {
+function ActivityRow({ action, kind, category }: { action: ActivityItem; kind: ActionKind; category?: Category }): React.JSX.Element {
   const { t, i18n } = useTranslation()
-  const excerpt = useMemo(() => (action.excerpt ? htmlToText(action.excerpt) : ''), [action.excerpt])
-  const kind = ACTION_KINDS[action.action_type] ?? 'reply'
+  const excerpt = action.adult ? undefined : action.excerpt
   const Icon = ACTION_ICONS[kind]
 
   return (
@@ -61,7 +54,7 @@ function ActivityRow({ action, category }: { action: UserAction; category?: Cate
       </span>
       <div className={styles.body}>
         <div className={styles.meta}>
-          <span>{kind === 'like' ? t('profile.actions.like', { username: action.username }) : t(`profile.actions.${kind}`)}</span>
+          <span>{kind === 'like' ? t('profile.actions.like', { username: action.author }) : t(`profile.actions.${kind}`)}</span>
           {category && (
             <Link to={paths.node(category.slug)} className={styles.node}>
               <span className={styles.nodeDot} style={{ background: `#${category.color}` }} />
@@ -71,10 +64,9 @@ function ActivityRow({ action, category }: { action: UserAction; category?: Cate
           <time dateTime={action.created_at} title={new Date(action.created_at).toLocaleString(i18n.language)}>
             {formatRelativeTime(action.created_at, i18n.language)}
           </time>
-          {action.deleted && <span className={styles.deleted}>{t('profile.deleted')}</span>}
         </div>
         <Link to={paths.topic(action.topic_id, action.post_number)} className={styles.title}>
-          {action.title}
+          {action.topic_title}
         </Link>
         {excerpt && <p className={styles.excerpt}>{excerpt}</p>}
       </div>

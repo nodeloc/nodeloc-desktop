@@ -1,30 +1,137 @@
-.clear {
-  padding: 0;
-  border: none;
-  background: transparent;
+.stack,
+.memberPanel {
+  min-height: 0;
+  height: 100%;
+  overflow: auto;
+  background: var(--surface);
+}
+.stack {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  padding: 12px;
+}
+.card {
+  flex: none;
+  padding: 14px;
+  border: 1px solid var(--divider);
+  border-radius: 12px;
+  background: var(--card, var(--bg));
+}
+.card h2,
+.memberList h2 {
   font-size: 13px;
-  font-weight: 600;
+  font-weight: 700;
+  color: var(--muted-62);
+  margin: 0 0 6px;
+}
+.checkRow,
+.nodeRow,
+.member,
+.memberHeading {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+.calendar {
+  display: grid;
+  place-items: center;
+  width: 36px;
+  height: 36px;
+  flex: none;
+  border-radius: 10px;
+  background: var(--selected);
   color: var(--accent);
-  cursor: pointer;
 }
-
-.clear:hover {
-  text-decoration: underline;
+.checkText {
+  flex: 1;
+  min-width: 0;
+  font-size: 14px;
 }
-
-.empty {
+.stack small,
+.memberList p {
+  display: block;
   font-size: 12px;
-  color: var(--muted-45);
+  color: var(--muted-62);
 }
-
-.skeleton {
-  display: flex;
-  flex-direction: column;
-  gap: var(--space-6);
+.signIn {
+  background: var(--selected);
+  color: var(--accent-700);
+  border: 0;
+  padding: 5px 9px;
+  border-radius: 14px;
+  white-space: nowrap;
 }
-
-.skeletonRow {
+.nodeRow {
+  height: 44px;
+  gap: 4px;
+}
+.nodeRow > a {
   display: flex;
-  flex-direction: column;
-  gap: var(--space-2);
+  align-items: center;
+  gap: 8px;
+  flex: 1;
+  min-width: 0;
+  text-decoration: none;
+  color: var(--text);
+}
+.nodeRow > a > span:last-child {
+  min-width: 0;
+}
+.nodeRow b {
+  display: block;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  font-size: 13px;
+  white-space: nowrap;
+}
+.nodeRow button {
+  min-height: 24px !important;
+  height: 24px;
+  padding-inline: 8px !important;
+  border-radius: 12px;
+  font-size: 12px !important;
+}
+.trending {
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+  padding: 7px 0;
+  color: var(--text);
+  text-decoration: none;
+  font-size: 13px;
+}
+.trending > b {
+  color: var(--accent);
+  width: 14px;
+}
+.trending > span {
+  min-width: 0;
+}
+.trending:hover,
+.member:hover {
+  color: var(--accent);
+}
+.memberHeading {
+  height: 52px;
+  border-bottom: 1px solid var(--divider);
+  padding: 0 16px;
+}
+.online {
+  margin-left: auto;
+  font-size: 12px;
+  color: var(--accent);
+}
+.memberList {
+  padding: 15px;
+}
+.memberList h2 {
+  margin-top: 12px;
+}
+.member {
+  min-height: 42px;
+  color: var(--text);
+  text-decoration: none;
+  font-size: 14px;
+  font-weight: 600;
 }

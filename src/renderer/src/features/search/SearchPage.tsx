@@ -1,26 +1,25 @@
-import { History, Search, SlidersHorizontal, X } from 'lucide-react'
+import { History, Search, X } from 'lucide-react'
 import { useCallback, useEffect, useMemo, useRef, useState, type FormEvent, type KeyboardEvent } from 'react'
 import { useTranslation } from 'react-i18next'
+import { DetailDrawerButton } from '../../layout/PanelControls'
 import { useSearchParams } from 'react-router'
 import { Button, IconButton } from '../../components/Button'
 import { EmptyState } from '../../components/EmptyState'
-import { cx } from '../../lib/cx'
 import { SEARCH_SCOPES, type SearchScope } from '../../lib/routes'
 import { AdvancedFilters } from './AdvancedFilters'
 import { useSearchHistory } from './search-history-store'
-import { composeQuery, countActiveFilters, EMPTY_FILTERS, highlightTerms, isSearchable } from './search-query'
+import { composeQuery, EMPTY_FILTERS, highlightTerms, isSearchable } from './search-query'
 import styles from './SearchPage.module.css'
-import { AllResults, AppResults, NodeResults, PostResults, UserResults } from './SearchResults'
+import { AllResults, AppResults, NodeResults, PostResults, TagResults, UserResults } from './SearchResults'
 import type { SearchFilters } from './types'
-import { useDebouncedValue } from './use-search'
 
 const DEBOUNCE_MS = 400
 
 /** Scopes the advanced filters apply to; nodes, users and apps match by name only. */
-const FILTERABLE_SCOPES: ReadonlySet<SearchScope> = new Set<SearchScope>(['all', 'topics', 'media'])
+const FILTERABLE_SCOPES: ReadonlySet<SearchScope> = new Set<SearchScope>(['all', 'topics', 'posts'])
 
 const parseScope = (value: string | null): SearchScope =>
-  SEARCH_SCOPES.includes(value as SearchScope) ? (value as SearchScope) : 'all'
+  SEARCH_SCOPES.includes(value as SearchScope) ? (value as SearchScope) : 'topics'
 
 export function SearchPage(): React.JSX.Element {
   const { t } = useTranslation()
@@ -35,10 +34,21 @@ export function SearchPage(): React.JSX.Element {
   // outside (title bar search, back/forward) and replaces the draft.
   const written = useRef(urlText)
 
-  const [filters, setFilters] = useState<SearchFilters>(EMPTY_FILTERS)
-  const [filtersOpen, setFiltersOpen] = useState(false)
-  // Tags and author are typed too; don't search on every keystroke.
-  const appliedFilters = useDebouncedValue(filters, DEBOUNCE_MS)
+  const period = params.get('period')
+  const filters: SearchFilters = {
+    nodeSlug: params.get('node') ?? '', order: params.get('sort') === 'new' ? 'new' : '',
+    period: period === 'today' || period === 'week' || period === 'month' ? period : ''
+  }
+  const setFilters = (next: SearchFilters): void => {
+    setParams(previous => {
+      const updated = new URLSearchParams(previous)
+      for (const [key, value] of [['node', next.nodeSlug], ['sort', next.order], ['period', next.period]]) {
+        if (value) updated.set(key, value)
+        else updated.delete(key)
+      }
+      return updated
+    })
+  }
 
   useEffect(() => {
     if (urlText === written.current) return
@@ -81,7 +91,7 @@ export function SearchPage(): React.JSX.Element {
   const setScope = (next: SearchScope): void => {
     setParams((previous) => {
       const updated = new URLSearchParams(previous)
-      if (next === 'all') updated.delete('scope')
+      if (next === 'topics') updated.delete('scope')
       else updated.set('scope', next)
       return updated
     })
@@ -109,16 +119,15 @@ export function SearchPage(): React.JSX.Element {
   const text = urlText.trim()
   const searchable = isSearchable(text)
   const filterable = FILTERABLE_SCOPES.has(scope)
-  const query = composeQuery(text, filterable ? appliedFilters : EMPTY_FILTERS, scope === 'media')
+  const query = composeQuery(text, filterable ? filters : EMPTY_FILTERS)
   const terms = useMemo(() => highlightTerms(text), [text])
-  const activeFilters = countActiveFilters(filters)
   const onOpenResult = (): void => recordHistory(text)
 
   return (
     <section className={styles.page}>
       <header className={styles.header}>
         <div className={styles.headerInner}>
-          <form className={styles.searchBox} role="search" onSubmit={onSubmit}>
+          <div className={styles.titlebar}><h1>{t('search.title')}</h1><form className={styles.searchBox} role="search" onSubmit={onSubmit}>
             <Search className={styles.searchIcon} />
             <input
               ref={input}
@@ -136,11 +145,12 @@ export function SearchPage(): React.JSX.Element {
                 <X />
               </IconButton>
             )}
-          </form>
+          </form></div>
 
           <div className={styles.toolbar}>
+            <DetailDrawerButton />
             <div className={styles.tabs} role="tablist" aria-label={t('search.scopeLabel')}>
-              {SEARCH_SCOPES.map((item) => (
+              {SEARCH_SCOPES.filter(item => item !== 'apps' && item !== 'all' || item === scope).map((item) => (
                 <button
                   key={item}
                   type="button"
@@ -153,23 +163,10 @@ export function SearchPage(): React.JSX.Element {
                 </button>
               ))}
             </div>
-            {filterable && (
-              <Button
-                variant="ghost"
-                size="sm"
-                icon={<SlidersHorizontal />}
-                aria-expanded={filtersOpen}
-                className={cx(filtersOpen && styles.filterToggleOpen)}
-                onClick={() => setFiltersOpen((open) => !open)}
-              >
-                {t('search.filters.toggle')}
-                {activeFilters > 0 && <span className={styles.badge}>{activeFilters}</span>}
-              </Button>
-            )}
           </div>
 
-          {filterable && filtersOpen && (
-            <AdvancedFilters value={filters} onChange={setFilters} withImages={scope === 'media'} />
+          {filterable && (
+            <AdvancedFilters value={filters} onChange={setFilters} />
           )}
         </div>
       </header>
@@ -180,8 +177,10 @@ export function SearchPage(): React.JSX.Element {
             <SearchHistory tooShort={text.length > 0} onSearch={commit} />
           ) : scope === 'all' ? (
             <AllResults text={text} terms={terms} query={query} onOpenResult={onOpenResult} onScope={setScope} />
-          ) : scope === 'topics' || scope === 'media' ? (
-            <PostResults text={text} terms={terms} query={query} onOpenResult={onOpenResult} />
+          ) : scope === 'topics' || scope === 'posts' ? (
+            <PostResults scope={scope} text={text} terms={terms} query={query} onOpenResult={onOpenResult} />
+          ) : scope === 'tags' ? (
+            <TagResults text={text} terms={terms} />
           ) : scope === 'nodes' ? (
             <NodeResults text={text} terms={terms} />
           ) : scope === 'users' ? (

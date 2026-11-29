@@ -1,11 +1,14 @@
 import { app, BrowserWindow, nativeTheme, powerMonitor, session, type Tray, type WebPreferences } from 'electron'
 import { join } from 'node:path'
 import { pathToFileURL } from 'node:url'
-import { IpcChannel } from '@shared/bridge'
+import { IpcChannel, type WindowColors } from '@shared/bridge'
+import { deriveDesktopPalette, PALETTE_PRESETS } from '@shared/appearance-palette'
 import { SESSION_PARTITION, SITE_ORIGIN } from '@shared/site'
-import appIconPng from '../../resources/icon.png?asset'
-import trayIcon from '../../resources/tray.png?asset'
-import { DiscourseClient } from './api/client'
+import { desktopSiteTarget } from '@shared/routes'
+import appIconPng from '../../resources/icon.png?asset&asarUnpack'
+import appIconIco from '../../resources/icon.ico?asset&asarUnpack'
+import trayIcon from '../../resources/tray.png?asset&asarUnpack'
+import { NodeLocClient } from './api/client'
 import { RequestScheduler } from './api/scheduler'
 import { AuthService, isAuthCallback } from './auth/auth-service'
 import { CredentialStore } from './auth/credential-store'
@@ -13,7 +16,7 @@ import { CacheStore } from './cache-store'
 import { InAppBrowser } from './browser-window'
 import { findDeepLink, registerProtocolClient } from './deep-link'
 import { HIDDEN_START_ARG, openExternalSafely, registerIpc } from './ipc'
-import { MessageBusClient } from './realtime/message-bus'
+import { NotificationStream } from './realtime/message-bus'
 import { NotificationService } from './realtime/notification-service'
 import { SettingsStore } from './settings'
 import { UpdateService } from './update-service'
@@ -23,15 +26,8 @@ import { isDevelopment } from './environment'
 import { createTray, updateTrayLanguage, type TrayActions } from './tray'
 import { loadWindowState, trackWindowState } from './window-state'
 
-const TITLE_BAR_HEIGHT = 36
-/** Runtime windows use the source PNG; electron-builder bakes the multi-resolution ICO into the Windows executable. */
-const appIcon = appIconPng
-
-/** Matches `--bg` / `--header-text` in the renderer's tokens. */
-const CHROME_COLORS = {
-  light: { background: '#FFFFFF', symbol: '#333333' },
-  dark: { background: '#0B0F0E', symbol: '#F1F4F2' }
-} as const
+const TITLE_BAR_HEIGHT = 40
+const windowIcon = process.platform === 'win32' ? appIconIco : appIconPng
 
 const rendererDevUrl = isDevelopment ? process.env['ELECTRON_RENDERER_URL'] : undefined
 const rendererIndex = join(__dirname, '../renderer/index.html')
@@ -85,22 +81,26 @@ function bootstrap(): void {
     setMainLanguage(settings.get().language, app.getLocale())
     const trayActions: TrayActions = { show: showMainWindow, quit: () => app.quit() }
 
-    const scheduler = new RequestScheduler({ maxConcurrent: 6, perMinute: 50 })
-    const client: DiscourseClient = new DiscourseClient({
+    const scheduler = new RequestScheduler(6)
+    const client: NodeLocClient = new NodeLocClient({
       origin: SITE_ORIGIN,
-      partition: SESSION_PARTITION,
+      getLanguage: () => {
+        const language = settings.get().language
+        return language === 'system' ? app.getLocale() : language
+      },
       scheduler,
       getCredentials: () => auth?.getCredentials() ?? null,
-      onLoggedOut: () => auth?.markExpired()
+      onLoggedOut: (token) => auth?.markExpired(token)
     })
 
-    const bus = new MessageBusClient(client)
+    const bus = new NotificationStream(client)
     const notifications = new NotificationService({
       client,
       bus,
       settings,
       origin: SITE_ORIGIN,
-      appIcon,
+      appIcon: appIconPng,
+      trayIcon,
       getWindow: () => mainWindow,
       getTray: () => tray,
       openUrl: (url) => {
@@ -113,25 +113,27 @@ function bootstrap(): void {
     const credentialStore = new CredentialStore()
     const signedInAuth = new AuthService(credentialStore, SITE_ORIGIN, SESSION_PARTITION, () => client)
     auth = signedInAuth
-    signedInAuth.on('changed', (state) => {
-      sendToAppWindows(IpcChannel.authChanged, state)
-      if (state.status === 'signedIn') void notifications.start()
-      else if (state.status !== 'pending') notifications.stop()
-    })
 
     restrictPermissions()
     const browser = new InAppBrowser({
-      appIcon,
+      appIcon: windowIcon,
       origin: SITE_ORIGIN,
-      createOneTimePassword: () => signedInAuth.createOneTimePassword()
+      openSiteLink,
+      ensureSiteSession: () => signedInAuth.syncWebSession()
+    })
+    signedInAuth.on('changed', (state) => {
+      browser.closeInactiveAccountViews()
+      sendToAppWindows(IpcChannel.authChanged, state)
+      if (state.status === 'signedIn') void notifications.start(state.username)
+      else if (state.status !== 'pending') notifications.stop()
     })
     const cache = new CacheStore()
-    const updates = new UpdateService(app.getVersion(), credentialStore.clientId())
+    const updates = new UpdateService()
     updates.on('state', (state) => sendToAppWindows(IpcChannel.updateState, state))
     let cacheOwner = signedInAuth.state().username
     signedInAuth.on('changed', (state) => {
       // Snapshots belong to one account: drop them on sign-out or when another account signs in.
-      if (state.status === 'signedOut' || (state.status === 'signedIn' && state.username !== cacheOwner)) {
+      if (state.status === 'signedOut' || state.status === 'expired' || (state.status === 'signedIn' && state.username !== cacheOwner)) {
         void cache.clear()
       }
       if (state.status !== 'pending') cacheOwner = state.username
@@ -146,6 +148,7 @@ function bootstrap(): void {
       browser,
       getMainWindow: () => mainWindow,
       isAppUrl,
+      onPreferencesChanged: next=>sendToAppWindows(IpcChannel.preferencesChanged,next),
       onLanguageChanged: () => {
         setMainLanguage(settings.get().language, app.getLocale())
         if (tray) updateTrayLanguage(tray, trayActions)
@@ -160,16 +163,13 @@ function bootstrap(): void {
     mainWindow = createMainWindow(settings)
     tray = createTray(trayIcon, trayActions)
 
-    // Match the mobile release flow: every launch checks quietly; a newer
-    // verified Windows build downloads, installs, and reopens automatically.
-    void updates.check()
 
-    nativeTheme.on('updated', applyChromeColors)
-    // Long polls die silently across sleep; start over when the system wakes.
+    // Reopen the event stream when the system wakes.
     powerMonitor.on('resume', () => bus.reconnect())
 
-    void signedInAuth.verifyStoredKey()
-    if (signedInAuth.state().status === 'signedIn') void notifications.start()
+    void signedInAuth.verifyStoredSession()
+    const storedAuth = signedInAuth.state()
+    if (storedAuth.status === 'signedIn') void notifications.start(storedAuth.username)
   })
 }
 
@@ -179,19 +179,19 @@ function createMainWindow(settings: SettingsStore): BrowserWindow {
 
   const window = new BrowserWindow({
     ...state.bounds,
-    minWidth: 640,
-    minHeight: 480,
+    minWidth: 960,
+    minHeight: 600,
     show: false,
     title: 'NodeLoc',
-    icon: appIcon,
+    icon: windowIcon,
     backgroundColor: colors.background,
     titleBarStyle: 'hidden',
-    titleBarOverlay: { color: colors.background, symbolColor: colors.symbol, height: TITLE_BAR_HEIGHT },
+    titleBarOverlay: { color: colors.header, symbolColor: colors.symbol, height: TITLE_BAR_HEIGHT },
     webPreferences: appWebPreferences()
   })
   // Explicitly set the runtime icon as well: development runs through
   // electron.exe, whose embedded fallback is Electron's atom logo.
-  window.setIcon(appIcon)
+  window.setIcon(windowIcon)
 
   trackWindowState(window)
 
@@ -240,16 +240,30 @@ function appWebPreferences(): WebPreferences {
 
 /** App windows never navigate away from the renderer or open child windows. */
 function guardNavigation(window: BrowserWindow): void {
+  const openLink = (url: string) => {
+    if (!openSiteLink(url, window)) openExternalSafely(url)
+  }
   window.webContents.setWindowOpenHandler(({ url }) => {
-    openExternalSafely(url)
+    openLink(url)
     return { action: 'deny' }
   })
 
   window.webContents.on('will-navigate', (event, url) => {
     if (isAppUrl(url)) return
     event.preventDefault()
-    openExternalSafely(url)
+    openLink(url)
   })
+}
+
+function openSiteLink(url: string, owner?: BrowserWindow): boolean {
+  const site = desktopSiteTarget(url, rendererDevUrl && new URL(rendererDevUrl).origin)
+  if (!site) return false
+  if (owner && !owner.isDestroyed()) owner.webContents.send(IpcChannel.deepLink, site.href)
+  else {
+    showMainWindow()
+    dispatchDeepLink(site.href)
+  }
+  return true
 }
 
 /** Loads the renderer; `route` (pop-out windows) becomes `?route=` for the memory router. */
@@ -283,13 +297,13 @@ function createSecondaryWindow(route: string): BrowserWindow {
     minHeight: 360,
     show: false,
     title: 'NodeLoc',
-    icon: appIcon,
+    icon: windowIcon,
     backgroundColor: colors.background,
     titleBarStyle: 'hidden',
-    titleBarOverlay: { color: colors.background, symbolColor: colors.symbol, height: TITLE_BAR_HEIGHT },
+    titleBarOverlay: { color: colors.header, symbolColor: colors.symbol, height: TITLE_BAR_HEIGHT },
     webPreferences: appWebPreferences()
   })
-  window.setIcon(appIcon)
+  window.setIcon(windowIcon)
 
   secondaryWindows.add(window)
   window.once('ready-to-show', () => window.show())
@@ -345,22 +359,18 @@ function isAppUrl(url: string): boolean {
   } catch {
     return false
   }
-  if (rendererDevUrl) return parsed.origin === new URL(rendererDevUrl).origin
+  if (rendererDevUrl) {
+    const renderer = new URL(rendererDevUrl)
+    return parsed.origin === renderer.origin && (parsed.pathname === renderer.pathname || parsed.pathname === '/index.html')
+  }
   const index = pathToFileURL(rendererIndex)
   return parsed.protocol === 'file:' && decodeURIComponent(parsed.pathname).toLowerCase() === decodeURIComponent(index.pathname).toLowerCase()
 }
 
-function chromeColors(): { background: string; symbol: string } {
-  return nativeTheme.shouldUseDarkColors ? CHROME_COLORS.dark : CHROME_COLORS.light
-}
-
-function applyChromeColors(): void {
-  const colors = chromeColors()
-  for (const window of [mainWindow, ...secondaryWindows]) {
-    if (!window || window.isDestroyed()) continue
-    window.setBackgroundColor(colors.background)
-    window.setTitleBarOverlay({ color: colors.background, symbolColor: colors.symbol, height: TITLE_BAR_HEIGHT })
-  }
+function chromeColors(): WindowColors {
+  const mode = nativeTheme.shouldUseDarkColors ? 'dark' : 'light'
+  const palette = deriveDesktopPalette(mode, PALETTE_PRESETS[mode][0])
+  return { background: palette['--bg'], header: palette['--header-bg'], symbol: palette['--header-text'] }
 }
 
 /** Grants only what the app uses; everything else (camera, geolocation, …) is denied. */

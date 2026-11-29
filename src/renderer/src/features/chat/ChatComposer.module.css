@@ -1,17 +1,17 @@
 .composer {
   flex: none;
   border: 1px solid var(--divider);
-  border-radius: var(--radius-lg);
+  border-radius: 12px;
   background: var(--surface);
   transition: border-color var(--duration-quick) var(--ease-standard);
 }
 
 .inset {
-  margin: 0 var(--space-6) var(--space-6);
+  margin: 0 20px 16px;
 }
 
-.composer:focus-within {
-  border-color: color-mix(in srgb, var(--accent) 55%, transparent);
+.composer:has(.input:focus) {
+  border-color: var(--focus-border);
 }
 
 .dragging {
@@ -97,6 +97,7 @@
 }
 
 .inputRow {
+  min-height: 42px;
   display: flex;
   align-items: flex-end;
   gap: var(--space-2);
@@ -104,6 +105,7 @@
 }
 
 .input {
+  --field-focus-indicator: none;
   flex: 1;
   min-width: 0;
   max-height: 200px;
@@ -123,5 +125,7 @@
 }
 
 .send.sendReady {
-  color: var(--accent);
+  color: var(--on-accent);
+  background:var(--accent);
+  border-radius:50%;
 }

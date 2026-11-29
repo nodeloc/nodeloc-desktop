@@ -2,6 +2,8 @@
   display: inline-block;
   max-width: 100%;
   margin: 0.25em 0;
+  padding: 0;
+  border: 0;
   overflow: hidden;
   border-radius: var(--radius-md);
   vertical-align: top;

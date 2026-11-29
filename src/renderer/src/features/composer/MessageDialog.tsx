@@ -6,23 +6,20 @@ import { Dialog } from '../../components/Dialog'
 import { cx } from '../../lib/cx'
 import { hasComposerOverlay } from './composer-overlay'
 import { useComposer, type MessageOptions } from './composer-store'
-import { DiscardDialog } from './DiscardDialog'
+import { DiscardChoices } from './DiscardDialog'
 import { useDrafts } from './drafts-store'
 import { DraftStatus } from './DraftStatus'
 import { useComposerErrorMessage } from './errors'
 import { MarkdownEditor, type MarkdownEditorHandle } from './MarkdownEditor'
 import styles from './NewTopicDialog.module.css'
 import { RecipientInput } from './RecipientInput'
-import { usePostLimits } from './use-post-limits'
+import { bodyLength } from './use-post-limits'
 import { useSubmitMessage } from './use-publish'
 import { useSendShortcut } from './use-send-shortcut'
 import { draftString, NEW_MESSAGE_DRAFT_KEY, useServerDraft } from './use-server-draft'
 
 /** Core's `min_personal_message_title_length` default; the site value isn't exposed to API clients. */
-const MIN_MESSAGE_TITLE_LENGTH = 2
-const MAX_TITLE_LENGTH = 255
-
-const titleLength = (title: string): number => Array.from(title.trim()).length
+const GROUP_NAME_LIMIT = 30
 
 function draftRecipients(value: unknown): string[] {
   if (Array.isArray(value)) return value.filter((item): item is string => typeof item === 'string')
@@ -42,7 +39,6 @@ export function MessageDialog({ options }: { options: MessageOptions }): React.J
   const submit = useSubmitMessage()
   const errorMessage = useComposerErrorMessage()
   const { hint: shortcutHint } = useSendShortcut()
-  const { maxPostLength } = usePostLimits()
   const [attempted, setAttempted] = useState(false)
   const [notice, setNotice] = useState<string | null>(null)
   const [confirming, setConfirming] = useState(false)
@@ -55,6 +51,8 @@ export function MessageDialog({ options }: { options: MessageOptions }): React.J
   const recipients = draft?.recipients ?? []
   const title = draft?.title ?? ''
   const raw = draft?.raw ?? ''
+  const group = recipients.length > 1
+  const maxPostLength = group ? 4_000 : 10_000
 
   useEffect(() => {
     confirmingRef.current = confirming
@@ -88,7 +86,7 @@ export function MessageDialog({ options }: { options: MessageOptions }): React.J
     restore: (data) => {
       updateMessage((current) => ({
         title: draftString(data.title),
-        raw: draftString(data.reply),
+        raw: draftString(data.raw ?? data.reply),
         recipients: current.recipients.length ? current.recipients : draftRecipients(data.recipients)
       }))
       return true
@@ -105,11 +103,11 @@ export function MessageDialog({ options }: { options: MessageOptions }): React.J
     [updateMessage]
   )
 
-  const send = (): void => {
-    if (submit.isPending) return
+  const send = async (): Promise<void> => {
+    if (serverDraft.paused || submit.isPending) return
     const current = useDrafts.getState().message
     setAttempted(true)
-    if (!current?.recipients.length || titleLength(current.title) < MIN_MESSAGE_TITLE_LENGTH) {
+    if (!current?.recipients.length || (group && bodyLength(current.title) > GROUP_NAME_LIMIT)) {
       setNotice(null)
       return
     }
@@ -117,7 +115,8 @@ export function MessageDialog({ options }: { options: MessageOptions }): React.J
       setNotice(t('composer.emptyBody'))
       return
     }
-    if (current.raw.trim().length > maxPostLength) {
+    const outgoing = group ? current.raw : [current.title.trim(), current.raw].filter(Boolean).join('\n\n')
+    if (bodyLength(outgoing) > maxPostLength) {
       setNotice(t('composer.bodyTooLong', { count: maxPostLength }))
       return
     }
@@ -126,7 +125,7 @@ export function MessageDialog({ options }: { options: MessageOptions }): React.J
       return
     }
     setNotice(null)
-    serverDraft.cancel()
+    if (!(await serverDraft.cancel())) return
     submit.mutate(
       { recipients: current.recipients, title: current.title.trim(), raw: current.raw },
       { onError: () => serverDraft.resume() }
@@ -144,17 +143,17 @@ export function MessageDialog({ options }: { options: MessageOptions }): React.J
   const cancelClose = useCallback(() => setConfirming(false), [])
 
   const recipientsMissing = attempted && recipients.length === 0
-  const titleTooShort = attempted && titleLength(title) < MIN_MESSAGE_TITLE_LENGTH
+  const titleTooLong = attempted && group && bodyLength(title) > GROUP_NAME_LIMIT
   const message = submit.error ? errorMessage(submit.error) : notice
 
   return (
     <>
       <Dialog
         open
-        onClose={requestClose}
+        onClose={confirming ? cancelClose : requestClose}
         width={720}
-        title={t('composer.message.title')}
-        footer={
+        title={t(confirming ? 'composer.discard.title' : 'composer.message.title')}
+        footer={confirming ? <DiscardChoices onCancel={cancelClose} onKeep={close} onDiscard={() => { clearMessage(); void serverDraft.discard(); close() }} /> :
           <>
             <span className={styles.footerNote}>
               {message ? (
@@ -166,13 +165,14 @@ export function MessageDialog({ options }: { options: MessageOptions }): React.J
               )}
             </span>
             <DraftStatus sync={serverDraft} />
-            <Button variant="primary" icon={<SendHorizontal fill="currentColor" />} disabled={submit.isPending} onClick={send}>
-              {submit.isPending ? t('composer.message.sending') : t('composer.message.send')}
+            <Button variant="primary" icon={<SendHorizontal fill="currentColor" />} disabled={serverDraft.paused || submit.isPending} onClick={send}>
+              {(serverDraft.paused || submit.isPending) ? t('composer.message.sending') : t('composer.message.send')}
             </Button>
           </>
         }
       >
-        <div className={styles.form}>
+        {confirming && <p>{t('composer.discard.body')}</p>}
+        <div hidden={confirming}><div className={styles.form}>
           <div className={styles.field}>
             <label className={styles.label} htmlFor="composer-recipients">
               {t('composer.message.recipients')}
@@ -193,12 +193,11 @@ export function MessageDialog({ options }: { options: MessageOptions }): React.J
             <input
               id="composer-message-title"
               ref={titleInput}
-              className={cx(styles.titleInput, titleTooShort && styles.invalid)}
+              className={cx(styles.titleInput, titleTooLong && styles.invalid)}
               value={title}
-              maxLength={MAX_TITLE_LENGTH}
               placeholder={t('composer.message.titlePlaceholder')}
               autoComplete="off"
-              aria-invalid={titleTooShort}
+              aria-invalid={titleTooLong}
               onChange={(event) => updateMessage(() => ({ title: event.target.value }))}
               onKeyDown={(event) => {
                 if (event.key !== 'Enter' || event.nativeEvent.isComposing) return
@@ -207,12 +206,13 @@ export function MessageDialog({ options }: { options: MessageOptions }): React.J
                 else editor.current?.focus()
               }}
             />
-            {titleTooShort && (
-              <p className={styles.fieldError}>{t('composer.message.titleTooShort', { count: MIN_MESSAGE_TITLE_LENGTH })}</p>
+            {titleTooLong && (
+              <p className={styles.fieldError}>{t('composer.titleTooLong', { count: GROUP_NAME_LIMIT })}</p>
             )}
           </div>
 
           <MarkdownEditor
+            message
             ref={editor}
             value={raw}
             onChange={setRaw}
@@ -224,23 +224,8 @@ export function MessageDialog({ options }: { options: MessageOptions }): React.J
             maxLength={maxPostLength}
             onUploadingChange={setUploading}
           />
-        </div>
+        </div></div>
       </Dialog>
-
-      <DiscardDialog
-        open={confirming}
-        onCancel={cancelClose}
-        onKeep={() => {
-          setConfirming(false)
-          close()
-        }}
-        onDiscard={() => {
-          setConfirming(false)
-          clearMessage()
-          void serverDraft.discard()
-          close()
-        }}
-      />
     </>
   )
 }

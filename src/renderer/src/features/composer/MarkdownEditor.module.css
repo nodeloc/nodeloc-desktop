@@ -10,8 +10,8 @@
   transition: border-color var(--duration-quick) var(--ease-standard);
 }
 
-.editor:focus-within {
-  border-color: var(--accent);
+.editor:has(> .textarea:focus) {
+  border-color: var(--focus-border);
 }
 
 .dropping {
@@ -78,6 +78,7 @@
 /* Text and preview */
 
 .textarea {
+  --field-focus-indicator: none;
   display: block;
   flex: 0 1 auto;
   width: 100%;
@@ -115,25 +116,6 @@
 .previewEmpty {
   font-size: 14px;
   color: var(--muted-45);
-}
-
-.previewNote {
-  margin-top: var(--space-4);
-  font-size: 12px;
-  color: var(--muted-35);
-}
-
-/* Upload references the preview can't resolve */
-.preview :global(.composer-upload) {
-  display: inline-flex;
-  align-items: center;
-  max-width: 100%;
-  padding: 1px var(--space-3);
-  border: 1px dashed var(--neutral-500);
-  border-radius: var(--radius-sm);
-  font-size: 12px;
-  color: var(--muted-62);
-  background: var(--surface);
 }
 
 /* Status row: uploads and counter */

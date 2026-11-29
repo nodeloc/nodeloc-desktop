@@ -6,17 +6,13 @@ import { useRealtime } from '../../lib/realtime'
 import { useCurrentUser } from '../account/use-session'
 import {
   deleteMessage,
-  editMessage,
   fetchMessages,
   PAGE_SIZE,
-  reactToMessage,
-  restoreMessage,
   sendMessage,
   type SendInput
 } from './chat-api'
-import { useChatStore } from './chat-store'
 import { createStagedId, textToCooked } from './chat-text'
-import type { ChatMessage, ChatRealtimeEvent, ChatUpload, TimelineMessage } from './types'
+import type { ChatMessage, ChatUpload, TimelineMessage } from './types'
 
 export interface SendDraft {
   text: string
@@ -26,12 +22,13 @@ export interface SendDraft {
 
 interface TimelineOptions {
   channelId: number
-  threadId?: number
+  peer?: string
   /** Opens around this message instead of at the latest page. */
   targetMessageId?: number
 }
 
 export interface TimelineState {
+  initialReadId?: number
   /** Server messages, ascending by id. */
   confirmed: ChatMessage[]
   /** Optimistic sends, in the order they were sent. */
@@ -61,10 +58,7 @@ export interface Timeline extends TimelineState {
   send: (draft: SendDraft) => void
   retrySend: (stagedId: string) => void
   discard: (stagedId: string) => void
-  edit: (message: ChatMessage, text: string) => Promise<boolean>
   remove: (message: ChatMessage) => Promise<boolean>
-  restore: (message: ChatMessage) => Promise<boolean>
-  toggleReaction: (message: ChatMessage, emoji: string) => void
 }
 
 const INITIAL_STATE: TimelineState = {
@@ -82,10 +76,8 @@ const INITIAL_STATE: TimelineState = {
   scrollToLatest: 0
 }
 
-const SNAPSHOT_VERSION = 1
+const SNAPSHOT_VERSION = 2
 const SNAPSHOT_DELAY_MS = 1500
-/** How long a sent message may wait for its realtime echo before asking the server. */
-const ECHO_TIMEOUT_MS = 4000
 
 interface Snapshot {
   version: number
@@ -102,7 +94,7 @@ function parseSnapshot(text: string | null, userId: number | undefined): Snapsho
     const snapshot = JSON.parse(text) as Snapshot
     if (snapshot.version !== SNAPSHOT_VERSION || !Array.isArray(snapshot.messages)) return null
     // The cache directory is shared by every account on this device.
-    if (userId !== undefined && snapshot.userId !== userId) return null
+    if (userId === undefined || snapshot.userId !== userId) return null
     return snapshot
   } catch {
     return null
@@ -143,7 +135,8 @@ function mergeFresh(current: ChatMessage[], fresh: ChatMessage[], live: Readonly
   const newest = page[page.length - 1]?.id ?? 0
   const arrived = current.filter((message) => live.has(message.id) && message.id > newest)
   const known = current.filter((message) => !live.has(message.id))
-  const overlaps = oldest !== undefined && known.some((message) => message.id >= oldest)
+  const ids = new Set(page.map(message => message.id))
+  const overlaps = known.some(message => ids.has(message.id))
   const older = overlaps ? known.filter((message) => message.id < oldest) : []
   return {
     confirmed: mergeMessages([...older, ...page], arrived),
@@ -153,54 +146,12 @@ function mergeFresh(current: ChatMessage[], fresh: ChatMessage[], live: Readonly
 }
 
 /**
- * Applies one reaction change. Our own changes are applied optimistically,
- * so their realtime echo is recognised (the state already matches) and skipped.
- */
-function applyReaction(
-  message: ChatMessage,
-  emoji: string,
-  add: boolean,
-  user: { id: number; username: string } | undefined,
-  currentUserId: number | undefined
-): ChatMessage {
-  const byMe = user !== undefined && user.id === currentUserId
-  const reactions = [...(message.reactions ?? [])]
-  const index = reactions.findIndex((reaction) => reaction.emoji === emoji)
-  const existing = index === -1 ? undefined : reactions[index]
-  if (byMe && (existing?.reacted ?? false) === add) return message
-
-  if (add) {
-    const users = user
-      ? [...(existing?.users ?? []).filter((other) => other.username !== user.username), { id: user.id, username: user.username }]
-      : (existing?.users ?? [])
-    if (existing) reactions[index] = { ...existing, count: existing.count + 1, reacted: existing.reacted || byMe, users }
-    else reactions.push({ emoji, count: 1, reacted: byMe, users })
-  } else {
-    if (!existing) return message
-    if (existing.count <= 1) reactions.splice(index, 1)
-    else {
-      reactions[index] = {
-        ...existing,
-        count: existing.count - 1,
-        reacted: byMe ? false : existing.reacted,
-        users: existing.users?.filter((other) => other.username !== user?.username)
-      }
-    }
-  }
-  return { ...message, reactions }
-}
-
-function isFullMessage(message: Partial<ChatMessage>): message is ChatMessage {
-  return typeof message.id === 'number' && typeof message.cooked === 'string' && message.user !== undefined && typeof message.created_at === 'string'
-}
-
-/**
  * One channel's (or thread's) messages: disk snapshot first, then the latest
  * page, older/newer pages on demand, realtime events applied in place and
  * optimistic sends. Key the owner by channel, thread and target: state
  * starts fresh for each.
  */
-export function useTimeline({ channelId, threadId, targetMessageId }: TimelineOptions): Timeline {
+export function useTimeline({ channelId, peer, targetMessageId }: TimelineOptions): Timeline {
   const me = useCurrentUser()
   const queryClient = useQueryClient()
   const errorMessage = useErrorMessage()
@@ -211,6 +162,9 @@ export function useTimeline({ channelId, threadId, targetMessageId }: TimelineOp
   meRef.current = me
   const alive = useRef(true)
   const inFlight = useRef({ past: false, future: false })
+  const pageVersion = useRef(0)
+  const fetchingLatest = useRef(false)
+  const catchUpAfterJump = useRef(false)
   /** Ids appended by realtime since the last page request started; that page may predate them. */
   const liveIds = useRef(new Set<number>())
   /** Payloads of sends not yet accepted, for retry. */
@@ -219,7 +173,7 @@ export function useTimeline({ channelId, threadId, targetMessageId }: TimelineOp
   const acceptedIds = useRef(new Map<string, number>())
   const reconcileTimer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined)
   const flushSnapshot = useRef<(() => void) | null>(null)
-  const snapshotEnabled = threadId === undefined && targetMessageId === undefined
+  const snapshotEnabled = channelId > 0 && !peer && targetMessageId === undefined
 
   const retirePending = (pending: TimelineMessage[], confirmed: ChatMessage[]): TimelineMessage[] => {
     if (pending.length === 0) return pending
@@ -232,21 +186,31 @@ export function useTimeline({ channelId, threadId, targetMessageId }: TimelineOp
   }
 
   const loadLatest = async (mode: 'initial' | 'reconcile' | 'latest'): Promise<void> => {
-    liveIds.current.clear()
+    if (fetchingLatest.current && mode === 'reconcile') return
+    const version = ++pageVersion.current
+    fetchingLatest.current = mode === 'latest'
+    inFlight.current = { past: false, future: false }
+    clearTimeout(reconcileTimer.current)
+    liveIds.current = new Set()
     try {
       const response = await fetchMessages(
         channelId,
-        threadId,
+        peer,
         mode === 'initial' && targetMessageId !== undefined ? { targetMessageId } : {}
       )
-      if (!alive.current) return
+      if (!alive.current || version !== pageVersion.current) return
+      const arrived = new Set(liveIds.current)
       setState((current) => {
-        const merged = mergeFresh(current.confirmed, response.messages, liveIds.current)
+        const merged = mergeFresh(current.confirmed, response.messages, arrived)
         return {
           ...current,
           confirmed: merged.confirmed,
+          initialReadId: current.initialReadId ?? response.meta?.last_read_id,
           pending: retirePending(current.pending, merged.confirmed),
           status: 'ready',
+          loadingPast: false,
+          loadingFuture: false,
+          pastFailed: false,
           error: null,
           fromSnapshot: false,
           generation: merged.replaced ? current.generation + 1 : current.generation,
@@ -258,15 +222,24 @@ export function useTimeline({ channelId, threadId, targetMessageId }: TimelineOp
         }
       })
     } catch (error) {
-      if (!alive.current || mode === 'reconcile') return
+      if (!alive.current || version !== pageVersion.current || mode === 'reconcile') return
       setState((current) => ({ ...current, status: current.confirmed.length > 0 ? 'ready' : 'error', error }))
       if (mode === 'latest') showToast(errorMessage(error), 'danger')
+    } finally {
+      if (version === pageVersion.current) {
+        fetchingLatest.current = false
+        if (alive.current) setState(current => current.loadingPast || current.loadingFuture ? { ...current, loadingPast: false, loadingFuture: false } : current)
+        if (alive.current && catchUpAfterJump.current) {
+          catchUpAfterJump.current = false
+          reconcileTimer.current = setTimeout(() => loadFuture(true), 150)
+        }
+      }
     }
   }
 
   /** Unknown events and late echoes: fetch the latest page and fold it in. */
   const scheduleReconcile = (): void => {
-    if (stateRef.current.canLoadFuture) return
+    if (stateRef.current.status !== 'ready' || stateRef.current.canLoadFuture) return
     clearTimeout(reconcileTimer.current)
     reconcileTimer.current = setTimeout(() => void loadLatest('reconcile'), 800)
   }
@@ -296,6 +269,7 @@ export function useTimeline({ channelId, threadId, targetMessageId }: TimelineOp
     void loadLatest('initial')
     return () => {
       alive.current = false
+      pageVersion.current++
       clearTimeout(reconcileTimer.current)
       flushSnapshot.current?.()
     }
@@ -321,144 +295,42 @@ export function useTimeline({ channelId, threadId, targetMessageId }: TimelineOp
     return () => clearTimeout(timer)
   }, [snapshotEnabled, me, channelId, state])
 
-  const canSeeDeleted = (message: ChatMessage): boolean => {
-    const user = meRef.current
-    return message.user.id === user?.id || Boolean(user?.staff || user?.admin || user?.moderator)
-  }
+  const markDeleted = (list: ChatMessage[], id: number): ChatMessage[] =>
+    patchMessage(list, id, m => ({ ...m, message: '', cooked: '', uploads: [], in_reply_to: null, deleted_at: new Date().toISOString() }))
 
-  const markDeleted = (list: ChatMessage[], ids: number[], deletedAt: string): ChatMessage[] => {
-    let next = list
-    for (const id of ids) {
-      next = patchMessage(next, id, (message) => (canSeeDeleted(message) ? { ...message, deleted_at: deletedAt } : null))
+  useRealtime('/chat', (data) => {
+    const event = data as { type: string; conversation?: number; message?: number; sender_name?: string }
+    if (event.type === 'resync') {
+      if (fetchingLatest.current) catchUpAfterJump.current = true
+      else scheduleReconcile()
+      return
     }
-    return next
-  }
-
-  useRealtime(threadId === undefined ? `/chat/${channelId}` : `/chat/${channelId}/thread/${threadId}`, (data) => {
-    const event = data as ChatRealtimeEvent | null
-    if (!event || typeof event.type !== 'string') return
-    const payload = event.chat_message
-
-    switch (event.type) {
-      case 'sent': {
-        if (!payload || !isFullMessage(payload)) {
-          scheduleReconcile()
-          return
-        }
-        setState((current) => {
-          const pending = current.pending.filter(
-            (message) =>
-              !(event.staged_id && message.staged_id === event.staged_id) &&
-              !(message.staged_id && acceptedIds.current.get(message.staged_id) === payload.id)
-          )
-          const exists = current.confirmed.some((message) => message.id === payload.id)
-          const newest = current.confirmed[current.confirmed.length - 1]?.id ?? 0
-          // Viewing history (a gap before the present) or an old replay: nothing to append.
-          if (!exists && (current.canLoadFuture || payload.id < newest)) {
-            return pending.length === current.pending.length ? current : { ...current, pending }
-          }
-          liveIds.current.add(payload.id)
-          return { ...current, pending, confirmed: mergeMessages(current.confirmed, [payload]) }
-        })
-        return
-      }
-      case 'processed':
-      case 'edit':
-      case 'refresh':
-      case 'restore': {
-        if (!payload) {
-          scheduleReconcile()
-          return
-        }
-        setState((current) => {
-          const exists = current.confirmed.some((message) => message.id === payload.id)
-          // A restored message others couldn't see comes back whole.
-          if (!exists && event.type === 'restore' && isFullMessage(payload)) {
-            const oldest = current.confirmed[0]?.id ?? 0
-            return payload.id > oldest ? { ...current, confirmed: mergeMessages(current.confirmed, [payload]) } : current
-          }
-          return {
-            ...current,
-            confirmed: patchMessage(current.confirmed, payload.id, (message) => ({
-              ...message,
-              ...payload,
-              // Realtime payloads are serialized anonymously; keep our own `reacted` flags.
-              reactions: message.reactions ?? payload.reactions,
-              deleted_at: event.type === 'restore' ? null : (payload.deleted_at ?? message.deleted_at)
-            }))
-          }
-        })
-        return
-      }
-      case 'delete':
-      case 'bulk_delete': {
-        const ids = event.type === 'delete' ? (typeof event.deleted_id === 'number' ? [event.deleted_id] : []) : (event.deleted_ids ?? [])
-        const deletedAt = event.deleted_at ?? new Date().toISOString()
-        if (ids.length > 0) setState((current) => ({ ...current, confirmed: markDeleted(current.confirmed, ids, deletedAt) }))
-        return
-      }
-      case 'reaction': {
-        const messageId = event.chat_message_id
-        const emoji = event.emoji
-        if (typeof messageId !== 'number' || !emoji || !event.action) return
-        setState((current) => ({
-          ...current,
-          confirmed: patchMessage(current.confirmed, messageId, (message) =>
-            applyReaction(message, emoji, event.action === 'add', event.user, meRef.current?.id)
-          )
-        }))
-        return
-      }
-      case 'thread_created': {
-        const originalId = payload?.id ?? event.chat_message_id
-        const createdId = event.thread_id ?? payload?.thread_id ?? undefined
-        if (typeof originalId !== 'number' || typeof createdId !== 'number') return
-        setState((current) => ({
-          ...current,
-          confirmed: patchMessage(current.confirmed, originalId, (message) => ({ ...message, thread_id: createdId }))
-        }))
-        useChatStore.getState().threadCreated(channelId, originalId, createdId)
-        void queryClient.invalidateQueries({ queryKey: ['chat', 'threads', channelId] })
-        return
-      }
-      case 'update_thread_original_message': {
-        const originalId = event.original_message_id ?? payload?.id
-        if (typeof originalId !== 'number') return
-        setState((current) => ({
-          ...current,
-          confirmed: patchMessage(current.confirmed, originalId, (message) => {
-            const previewThreadId = event.thread_id ?? message.thread?.id ?? message.thread_id ?? undefined
-            return {
-              ...message,
-              ...payload,
-              reactions: message.reactions,
-              thread: event.preview && previewThreadId ? { id: previewThreadId, preview: event.preview } : (payload?.thread ?? message.thread)
-            }
-          })
-        }))
-        return
-      }
-      // Moderation and presence notices don't change the list.
-      case 'flag':
-      case 'self_flagged':
-      case 'mention_warning':
-      case 'notice':
-      case 'typing':
-        return
-      default:
-        scheduleReconcile()
+    if (event.conversation !== channelId && !(peer && event.sender_name === peer)) return
+    if (event.type === 'deleted' && typeof event.message === 'number') {
+      const id = event.message
+      setState(s => ({ ...s, confirmed: markDeleted(s.confirmed, id) }))
+    } else if (event.type === 'new' && fetchingLatest.current) {
+      catchUpAfterJump.current = true
+    } else if (event.type === 'new' && !stateRef.current.canLoadFuture) {
+      clearTimeout(reconcileTimer.current)
+      reconcileTimer.current = setTimeout(() => {
+        if (!stateRef.current.confirmed.length) void loadLatest('reconcile')
+        else loadFuture(true)
+      }, 150)
     }
   })
 
   const loadPast = (force = false): void => {
     const current = stateRef.current
     const oldest = current.confirmed[0]
-    if (inFlight.current.past || !current.canLoadPast || current.status !== 'ready' || current.fromSnapshot || !oldest) return
+    if (fetchingLatest.current || inFlight.current.past || !current.canLoadPast || current.status !== 'ready' || current.fromSnapshot || !oldest) return
     if (current.pastFailed && !force) return
     inFlight.current.past = true
+    const version = pageVersion.current
     setState((s) => ({ ...s, loadingPast: true, pastFailed: false }))
-    fetchMessages(channelId, threadId, { direction: 'past', targetMessageId: oldest.id }).then(
+    fetchMessages(channelId, peer, { direction: 'past', targetMessageId: oldest.id }).then(
       (response) => {
+        if (version !== pageVersion.current) return
         inFlight.current.past = false
         if (!alive.current) return
         setState((s) => ({
@@ -469,22 +341,33 @@ export function useTimeline({ channelId, threadId, targetMessageId }: TimelineOp
         }))
       },
       () => {
+        if (version !== pageVersion.current) return
         inFlight.current.past = false
         if (alive.current) setState((s) => ({ ...s, loadingPast: false, pastFailed: true }))
       }
     )
   }
 
-  const loadFuture = (): void => {
+  const loadFuture = (live = false): void => {
     const current = stateRef.current
     const newest = current.confirmed[current.confirmed.length - 1]
-    if (inFlight.current.future || !current.canLoadFuture || current.status !== 'ready' || !newest) return
+    if (fetchingLatest.current || current.status !== 'ready' || !newest || (!live && !current.canLoadFuture)) return
+    if (inFlight.current.future) {
+      if (live) {
+        clearTimeout(reconcileTimer.current)
+        reconcileTimer.current = setTimeout(() => loadFuture(true), 250)
+      }
+      return
+    }
     inFlight.current.future = true
+    const version = pageVersion.current
     setState((s) => ({ ...s, loadingFuture: true }))
-    fetchMessages(channelId, threadId, { direction: 'future', targetMessageId: newest.id }).then(
+    fetchMessages(channelId, peer, { direction: 'future', targetMessageId: newest.id }).then(
       (response) => {
+        if (version !== pageVersion.current) return
         inFlight.current.future = false
         if (!alive.current) return
+        for (const item of response.messages) liveIds.current.add(item.id)
         setState((s) => {
           const confirmed = mergeMessages(s.confirmed, response.messages)
           return {
@@ -497,15 +380,15 @@ export function useTimeline({ channelId, threadId, targetMessageId }: TimelineOp
         })
       },
       () => {
+        if (version !== pageVersion.current) return
         inFlight.current.future = false
-        if (alive.current) setState((s) => ({ ...s, loadingFuture: false }))
+        if (alive.current) setState((s) => ({ ...s, loadingFuture: false, canLoadFuture: true }))
       }
     )
   }
 
   const jumpToLatest = (): void => {
-    if (stateRef.current.canLoadFuture) void loadLatest('latest')
-    else setState((s) => ({ ...s, scrollToLatest: s.scrollToLatest + 1 }))
+    if (!fetchingLatest.current) void loadLatest('latest')
   }
 
   const reload = (): void => {
@@ -525,18 +408,17 @@ export function useTimeline({ channelId, threadId, targetMessageId }: TimelineOp
     if (!input) return
     setSendState(stagedId, 'sending')
     try {
-      const response = await sendMessage(channelId, input)
+      const response = await sendMessage(channelId, peer, input)
       outbox.current.delete(stagedId)
-      if (typeof response.message_id === 'number') acceptedIds.current.set(stagedId, response.message_id)
       if (!alive.current) return
-      setState((s) => {
-        const pending = s.pending.map((message) => (message.staged_id === stagedId ? { ...message, send_state: undefined } : message))
-        return { ...s, pending: retirePending(pending, s.confirmed) }
-      })
-      // The realtime echo normally replaces the placeholder; if it's late, ask the server.
-      setTimeout(() => {
-        if (alive.current && stateRef.current.pending.some((message) => message.staged_id === stagedId)) void loadLatest('reconcile')
-      }, ECHO_TIMEOUT_MS)
+      acceptedIds.current.set(stagedId, response.message.id)
+      liveIds.current.add(response.message.id)
+      setState(s => ({
+        ...s, confirmed: mergeMessages(s.confirmed, [response.message]),
+        pending: s.pending.filter(m => m.staged_id !== stagedId)
+      }))
+      void queryClient.invalidateQueries({ queryKey: ['chat', 'channels'] })
+      void queryClient.invalidateQueries({ queryKey: ['private-messages'] })
     } catch (error) {
       if (!alive.current) return
       setSendState(stagedId, 'failed')
@@ -551,10 +433,8 @@ export function useTimeline({ channelId, threadId, targetMessageId }: TimelineOp
     const reply = draft.inReplyTo
     outbox.current.set(stagedId, {
       message: draft.text,
-      uploadIds: draft.uploads.map((upload) => upload.id),
-      inReplyToId: reply?.id,
-      threadId,
-      stagedId
+      uploads: draft.uploads,
+      inReplyToId: reply?.id
     })
     const placeholder: TimelineMessage = {
       id: --nextLocalId,
@@ -566,7 +446,7 @@ export function useTimeline({ channelId, threadId, targetMessageId }: TimelineOp
       reactions: [],
       in_reply_to: reply ? { id: reply.id, cooked: reply.cooked, excerpt: reply.excerpt, user: reply.user } : null,
       chat_channel_id: channelId,
-      thread_id: threadId ?? null,
+      from_me: true,
       staged_id: stagedId,
       send_state: 'sending'
     }
@@ -581,54 +461,15 @@ export function useTimeline({ channelId, threadId, targetMessageId }: TimelineOp
     setState((s) => ({ ...s, pending: s.pending.filter((message) => message.staged_id !== stagedId) }))
   }
 
-  const patch = (id: number, update: (message: ChatMessage) => ChatMessage | null): void => {
-    setState((s) => ({ ...s, confirmed: patchMessage(s.confirmed, id, update) }))
-  }
-
-  const edit = async (message: ChatMessage, text: string): Promise<boolean> => {
-    patch(message.id, (current) => ({ ...current, message: text, cooked: textToCooked(text), edited: true }))
-    try {
-      await editMessage(channelId, message.id, text, (message.uploads ?? []).map((upload) => upload.id))
-      return true
-    } catch (error) {
-      patch(message.id, (current) => ({ ...current, message: message.message, cooked: message.cooked, edited: message.edited }))
-      showToast(errorMessage(error), 'danger')
-      return false
-    }
-  }
-
   const remove = async (message: ChatMessage): Promise<boolean> => {
     try {
-      await deleteMessage(channelId, message.id)
-      setState((s) => ({ ...s, confirmed: markDeleted(s.confirmed, [message.id], new Date().toISOString()) }))
+      await deleteMessage(message.id)
+      setState((s) => ({ ...s, confirmed: markDeleted(s.confirmed, message.id) }))
       return true
     } catch (error) {
       showToast(errorMessage(error), 'danger')
       return false
     }
-  }
-
-  const restore = async (message: ChatMessage): Promise<boolean> => {
-    try {
-      await restoreMessage(channelId, message.id)
-      patch(message.id, (current) => ({ ...current, deleted_at: null }))
-      return true
-    } catch (error) {
-      showToast(errorMessage(error), 'danger')
-      return false
-    }
-  }
-
-  const toggleReaction = (message: ChatMessage, emoji: string): void => {
-    const user = meRef.current
-    if (!user) return
-    const actor = { id: user.id, username: user.username }
-    const add = !message.reactions?.find((reaction) => reaction.emoji === emoji)?.reacted
-    patch(message.id, (current) => applyReaction(current, emoji, add, actor, user.id))
-    reactToMessage(channelId, message.id, emoji, add).catch((error: unknown) => {
-      patch(message.id, (current) => applyReaction(current, emoji, !add, actor, user.id))
-      showToast(errorMessage(error), 'danger')
-    })
   }
 
   const messages = useMemo<TimelineMessage[]>(
@@ -646,9 +487,6 @@ export function useTimeline({ channelId, threadId, targetMessageId }: TimelineOp
     send,
     retrySend: (stagedId) => void deliver(stagedId),
     discard,
-    edit,
-    remove,
-    restore,
-    toggleReaction
+    remove
   }
 }

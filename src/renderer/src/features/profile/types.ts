@@ -1,45 +1,57 @@
-import type { Badge, NodeSummary, PointsHistoryResponse, UserProfile, UserSummaryResponse } from '../../api/types'
-
-/**
- * Profile response fields that api/types.ts doesn't model yet, checked
- * against live anonymous responses.
- */
-
-export interface ProfileUser extends UserProfile {
-  /** Set when the user hides their profile; most other fields are then left out. */
-  profile_hidden?: boolean
+export interface ProfileUser {
+  id: number
+  username: string
+  name: string | null
+  title: string | null
+  role: string
+  trust_level?: number
+  achievements_unlocked?: number
+  achievements_total?: number
+  tier_name?: string
+  created_at: string
+  avatar_url: string | null
+  cover_url: string | null
+  bio_html: string | null
+  follower_count: number
+  following_count: number
+  viewer_following: boolean
+  viewer_blocked: boolean
+  can_message: boolean
+  show_upvotes: boolean
+  owned_nodes: Array<{ slug: string; name: string }>
 }
 
 export interface ProfileResponse {
   user: ProfileUser
+  stats: { topic_count: number; post_count: number; votes_received?: number; days_visited: number }
 }
 
-export interface ProfileSummaryResponse extends UserSummaryResponse {
-  user_summary: UserSummaryResponse['user_summary'] & {
-    can_see_summary_stats?: boolean
-    can_see_user_actions?: boolean
-  }
+export interface ActivityItem {
+  topic_id: number
+  post_number: number
+  topic_title: string
+  node_slug: string
+  node_name?: string
+  author?: string
+  excerpt?: string
+  adult?: boolean
+  created_at: string
 }
 
-/** One grant from `/user-badges/{username}.json`; a badge granted twice appears twice. */
-export interface UserBadge {
+export interface Achievement {
+  key: string
+  name: string
+  description: string
+  tier: number
+  tier_name: string
+  times: number
+}
+
+export interface PointsEntry {
   id: number
-  badge_id: number
-  granted_at: string
-  topic_id?: number | null
-  post_number?: number | null
+  kind: string
+  amount: number
+  memo: string | null
+  ref: { label: string } | null
+  created_at: string
 }
-
-export interface UserBadgesResponse {
-  badges?: Badge[]
-  user_badges: UserBadge[]
-}
-
-/** discourse-community `/node/by-user/{username}.json`. */
-export interface NodesByUserResponse {
-  user: { username: string; name?: string | null }
-  owned: NodeSummary[]
-  moderated: NodeSummary[]
-}
-
-export type PointsEntry = PointsHistoryResponse['points_history'][number]

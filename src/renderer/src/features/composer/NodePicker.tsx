@@ -1,15 +1,17 @@
 import { Check, ChevronsUpDown, LockKeyhole, Search } from 'lucide-react'
 import { useQuery } from '@tanstack/react-query'
+import { apiRequest } from '../../api/client'
+import { useErrorMessage } from '../../api/use-error-message'
+import { useDebouncedValue } from './use-debounced-value'
+import { useJoinedNodes } from '../social/use-joined-nodes'
 import { useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type KeyboardEvent } from 'react'
 import { createPortal } from 'react-dom'
 import { useTranslation } from 'react-i18next'
-import { apiRequest } from '../../api/client'
 import { useCategoryIndex, type CategoryIndex } from '../../api/site'
-import type { Category, NodeListResponse } from '../../api/types'
+import type { Category } from '../../api/types'
 import { NodeIcon } from '../../components/NodeIcon'
 import { Spinner } from '../../components/Spinner'
 import { cx } from '../../lib/cx'
-import { useCurrentUser, useIsSignedIn } from '../account/use-session'
 import { useComposerOverlay } from './composer-overlay'
 import styles from './NodePicker.module.css'
 
@@ -40,28 +42,16 @@ const POPOVER_MIN_WIDTH = 400
 const POPOVER_MAX_HEIGHT = 420
 const EDGE_GAP = 16
 
-/**
- * Nodes are subcategories; sections only group them. Discourse's
- * `permission` of 1 means the user may create topics; when it's missing,
- * let the server decide.
- */
-function isPostable(category: Category): boolean {
-  return Boolean(category.parent_category_id) && (category.permission == null || category.permission === 1)
-}
-
-/** Recent posting nodes, then joined nodes, then the rest by section. Each node appears once. */
+/** Joined nodes, then the rest by section. Each node appears once. */
 function buildGroups(
   index: CategoryIndex,
-  recentIds: readonly number[],
+  allowed: Set<string>,
   joinedIds: readonly number[],
-  query: string,
-  labels: { recent: string; joined: string }
+  joinedLabel: string
 ): NodeGroup[] {
-  const needle = query.trim().toLowerCase()
   const used = new Set<number>()
   const accept = (category: Category): boolean => {
-    if (used.has(category.id) || !isPostable(category)) return false
-    if (needle && !category.name.toLowerCase().includes(needle) && !category.slug.toLowerCase().includes(needle)) return false
+    if (used.has(category.id) || !allowed.has(category.slug)) return false
     used.add(category.id)
     return true
   }
@@ -72,8 +62,7 @@ function buildGroups(
     })
 
   const groups: NodeGroup[] = [
-    { key: 'recent', label: labels.recent, nodes: pick(recentIds) },
-    { key: 'joined', label: labels.joined, nodes: pick(joinedIds) }
+    { key: 'joined', label: joinedLabel, nodes: pick(joinedIds) }
   ]
   for (const section of index.sections) {
     const nodes = index.list
@@ -89,16 +78,18 @@ function buildGroups(
 export function NodePicker({ id, value, onChange, onOpenChange, invalid = false }: NodePickerProps): React.JSX.Element {
   const { t } = useTranslation()
   const index = useCategoryIndex()
-  const signedIn = useIsSignedIn()
-  const recentIds = useCurrentUser()?.recent_post_category_ids
-  const joined = useQuery({
-    queryKey: ['nodes', 'joined'],
-    queryFn: () => apiRequest<NodeListResponse>({ path: '/node/joined.json' }),
-    enabled: signedIn,
-    staleTime: 5 * 60_000
-  })
+  const errorMessage = useErrorMessage()
+  const joined = useJoinedNodes()
   const [open, setOpen] = useState(false)
   const [query, setQuery] = useState('')
+  const term = useDebouncedValue(query.trim(), 200)
+  const candidates = useQuery({
+    queryKey: ['posting-nodes', term],
+    enabled: open,
+    queryFn: () => apiRequest<{ nodes: Array<{ slug: string }> }>({
+      path: '/api/v1/node-picker', query: { mode: 'post', q: term }
+    })
+  })
   const [active, setActive] = useState(0)
   const [box, setBox] = useState<PopoverBox | null>(null)
   const trigger = useRef<HTMLButtonElement>(null)
@@ -112,14 +103,11 @@ export function NodePicker({ id, value, onChange, onOpenChange, invalid = false 
     category.parent_category_id ? index?.byId.get(category.parent_category_id)?.name : undefined
 
   const groups = useMemo(
-    () =>
-      index
-        ? buildGroups(index, recentIds ?? [], joined.data?.communities.map((node) => node.id) ?? [], query, {
-            recent: t('composer.nodePicker.recent'),
-            joined: t('composer.nodePicker.joined')
-          })
-        : [],
-    [index, recentIds, joined.data, query, t]
+    () => index && candidates.data && term === query.trim()
+      ? buildGroups(index, new Set(candidates.data.nodes.map(node => node.slug)),
+          joined.data?.communities.map(node => node.id) ?? [], t('composer.nodePicker.joined'))
+      : [],
+    [index, candidates.data, joined.data, query, term, t]
   )
   const options = useMemo(() => groups.flatMap((group) => group.nodes), [groups])
   const positions = useMemo(() => new Map(options.map((node, position) => [node.id, position])), [options])
@@ -220,6 +208,7 @@ export function NodePicker({ id, value, onChange, onOpenChange, invalid = false 
         type="button"
         className={cx(styles.trigger, invalid && styles.invalid)}
         aria-haspopup="listbox"
+        aria-invalid={invalid || undefined}
         aria-expanded={open}
         onClick={() => (open ? closeList(false) : openList())}
         onKeyDown={(event) => {
@@ -277,11 +266,13 @@ export function NodePicker({ id, value, onChange, onOpenChange, invalid = false 
               />
             </div>
             <div ref={list} id={listId} className={styles.list} role="listbox">
-              {!index ? (
+              {!index || candidates.isPending || query.trim() !== term ? (
                 <div className={styles.empty}>
                   <Spinner size={20} />
                   {t('composer.nodePicker.loading')}
                 </div>
+              ) : candidates.isError ? (
+                <div className={styles.empty} role="alert">{errorMessage(candidates.error)}</div>
               ) : groups.length === 0 ? (
                 <div className={styles.empty}>{t('composer.nodePicker.empty')}</div>
               ) : (

@@ -113,7 +113,7 @@ function ChannelCard({ channel }: { channel: ChatChannel }): React.JSX.Element {
   else if (author) preview = author
 
   return (
-    <Link to={paths.chat(channel.id)} className={styles.card}>
+    <Link to={channel.peer ? '/chat/@' + encodeURIComponent(channel.peer) : paths.chat(channel.id)} className={styles.card}>
       <ChannelAvatar channel={channel} size={36} />
       <div className={styles.cardText}>
         <div className={styles.cardTop}>
@@ -122,7 +122,7 @@ function ChannelCard({ channel }: { channel: ChatChannel }): React.JSX.Element {
         </div>
         <p className={styles.cardExcerpt}>{preview}</p>
       </div>
-      <UnreadBadge tracking={channel.tracking} muted={Boolean(channel.current_user_membership?.muted)} />
+      <UnreadBadge channel={channel} />
     </Link>
   )
 }

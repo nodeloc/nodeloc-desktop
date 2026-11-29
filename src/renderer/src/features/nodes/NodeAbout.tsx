@@ -10,11 +10,11 @@ import { normalizeRules } from './node-text'
 import type { NodeCategory } from './types'
 
 /** A node's stats, rules and moderators, in its sidebar below the header. */
-export function NodeAbout({ category }: { category: NodeCategory }): React.JSX.Element {
+export function NodeAbout({ category, rulesOnly = false }: { category: NodeCategory; rulesOnly?: boolean }): React.JSX.Element {
   return (
     <>
-      <AboutBlock category={category} />
       <RulesBlock category={category} />
+      {!rulesOnly && <AboutBlock category={category} />}
       <ModeratorsBlock category={category} />
     </>
   )
@@ -111,7 +111,7 @@ function ModeratorsBlock({ category }: { category: NodeCategory }): React.JSX.El
     <Block title={t('nodes.about.moderators')} action={<span className={styles.count}>{formatCount(count, i18n.language)}</span>}>
       <ul className={styles.moderators}>
         {moderators.map((moderator) => (
-          <li key={moderator.id}>
+          <li key={moderator.username}>
             <Link to={paths.user(moderator.username)} className={styles.moderator}>
               <Avatar template={moderator.avatar_template} username={moderator.username} size={28} />
               <span className={styles.moderatorNames}>

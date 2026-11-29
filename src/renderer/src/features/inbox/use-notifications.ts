@@ -2,32 +2,45 @@ import type { NotificationCounts } from '@shared/bridge'
 import { useInfiniteQuery, useQuery, useQueryClient } from '@tanstack/react-query'
 import { useEffect, useMemo } from 'react'
 import { apiRequest } from '../../api/client'
-import type { TopicListResponse } from '../../api/types'
+import { fetchDirects, type DirectCursor } from '../chat/chat-api'
 import { useIsSignedIn } from '../account/use-session'
 import type { NotificationItem, NotificationsResponse } from './types'
 
-const PAGE_SIZE = 60
+const PAGE_SIZE = 50
 export const NOTIFICATIONS_KEY = ['notifications'] as const
 export const COUNTS_KEY = ['notification-counts'] as const
 export const MESSAGES_KEY = ['private-messages'] as const
 
-export type NotificationFilter = 'all' | 'unread'
+export const NOTIFICATION_FILTERS = ['all', 'mention', 'reply', 'vote', 'follow', 'system', 'unread'] as const
+export type NotificationFilter = (typeof NOTIFICATION_FILTERS)[number]
 
-export function useNotifications(filter: NotificationFilter) {
+// The desktop tabs combine kinds which v1 exposes in separate notification filters.
+export function matchesNotificationTab(item: NotificationItem, filter: NotificationFilter): boolean {
+  const pref = item.data?.pref
+  const node = item.kind === 'node_topic' || item.kind === 'node_hot_topic' ||
+    (item.kind === 'moderation' && Boolean(item.data?.node)) ||
+    (item.kind === 'system' && (pref === 'node_announce' || pref === 'mod'))
+  const saved = item.kind === 'vote' || (item.kind === 'system' && (pref === 'vote' || pref === 'bookmark'))
+  if (filter === 'follow') return node
+  if (filter === 'vote') return saved
+  if (filter === 'system') return (item.kind === 'system' || item.kind === 'moderation') && !node && !saved
+  return true
+}
+
+export function useNotifications(filter: NotificationFilter, onlyUnread: boolean) {
+  const combined = filter === 'follow' || filter === 'vote' || filter === 'system'
+  const apiFilter = combined || filter === 'all' ? (onlyUnread ? 'unread' : 'all') : filter
   const signedIn = useIsSignedIn()
   const query = useInfiniteQuery({
-    queryKey: [...NOTIFICATIONS_KEY, filter],
-    initialPageParam: 0,
+    queryKey: [...NOTIFICATIONS_KEY, apiFilter],
+    initialPageParam: undefined as number | undefined,
     queryFn: ({ pageParam }) =>
       apiRequest<NotificationsResponse>({
-        path: '/notifications.json',
-        query: { offset: pageParam, limit: PAGE_SIZE, filter: filter === 'unread' ? 'unread' : undefined },
+        path: '/api/v1/notifications',
+        query: { before: pageParam, limit: PAGE_SIZE, filter: apiFilter === 'all' ? undefined : apiFilter },
         priority: 'user'
       }),
-    getNextPageParam: (lastPage, pages) =>
-      lastPage.load_more_notifications && lastPage.notifications.length > 0
-        ? pages.reduce((sum, page) => sum + page.notifications.length, 0)
-        : undefined,
+    getNextPageParam: (lastPage) => lastPage.next_before ?? undefined,
     enabled: signedIn
   })
 
@@ -36,22 +49,18 @@ export function useNotifications(filter: NotificationFilter) {
     const result: NotificationItem[] = []
     for (const page of query.data?.pages ?? []) {
       for (const item of page.notifications) {
-        if (seen.has(item.id)) continue
+        if (seen.has(item.id) || (onlyUnread && item.read) || !matchesNotificationTab(item, filter)) continue
         seen.add(item.id)
         result.push(item)
       }
     }
     return result
-  }, [query.data])
+  }, [query.data, filter, onlyUnread])
 
   return { ...query, items }
 }
 
-/**
- * Live unread counts pushed by the main process (MessageBus
- * `/notification/{userId}`). New counts also refresh the notification list,
- * so an open inbox shows new items without polling.
- */
+/** Refresh an open inbox when the v1 stream updates its unread count. */
 export function useNotificationCounts(): NotificationCounts | null {
   const signedIn = useIsSignedIn()
   const queryClient = useQueryClient()
@@ -78,21 +87,13 @@ export function useNotificationCounts(): NotificationCounts | null {
   return signedIn ? (counts.data ?? null) : null
 }
 
-/** `topics/private-messages/{username}` or a group inbox, as a topic list. */
-export function usePrivateMessages(username: string | undefined, group?: string) {
+export function usePrivateMessages() {
+  const signedIn = useIsSignedIn()
   return useInfiniteQuery({
-    queryKey: [...MESSAGES_KEY, username, group ?? 'personal'],
-    initialPageParam: 0,
-    queryFn: ({ pageParam }) =>
-      apiRequest<TopicListResponse>({
-        path: group
-          ? `/topics/private-messages-group/${encodeURIComponent(username ?? '')}/${encodeURIComponent(group)}.json`
-          : `/topics/private-messages/${encodeURIComponent(username ?? '')}.json`,
-        query: { page: pageParam > 0 ? pageParam : undefined },
-        priority: 'user'
-      }),
-    getNextPageParam: (lastPage, _pages, lastPageParam) =>
-      lastPage.topic_list.more_topics_url && lastPage.topic_list.topics.length > 0 ? lastPageParam + 1 : undefined,
-    enabled: Boolean(username)
+    queryKey: MESSAGES_KEY,
+    initialPageParam: undefined as DirectCursor | undefined,
+    queryFn: ({ pageParam }) => fetchDirects(pageParam),
+    getNextPageParam: (page) => page.next ?? undefined,
+    enabled: signedIn
   })
 }

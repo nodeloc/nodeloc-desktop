@@ -2,7 +2,7 @@ import { Check } from 'lucide-react'
 import { useCallback, useEffect, useRef, useState, type SetStateAction } from 'react'
 import { useTranslation } from 'react-i18next'
 import { isApiErrorKind } from '../../api/client'
-import { useFeatures } from '../../api/site'
+import { useCategoryIndex, useFeatures } from '../../api/site'
 import { Button } from '../../components/Button'
 import { Dialog } from '../../components/Dialog'
 import { Spinner } from '../../components/Spinner'
@@ -11,24 +11,21 @@ import { useCurrentUser } from '../account/use-session'
 import form from './ComposerForm.module.css'
 import { hasComposerOverlay } from './composer-overlay'
 import { useComposer, type EditTarget } from './composer-store'
-import { DiscardDialog } from './DiscardDialog'
+import { DiscardChoices, DiscardDialog } from './DiscardDialog'
 import { DockFrame } from './DockFrame'
 import styles from './EditComposer.module.css'
 import { useComposerErrorMessage } from './errors'
-import { useLotteryLimits, validateLottery, type LotteryConfig } from './lottery'
+import { validateLottery, type LotteryConfig } from './lottery'
 import { MarkdownEditor } from './MarkdownEditor'
 import topicStyles from './NewTopicDialog.module.css'
 import { NodePicker } from './NodePicker'
+import { tagProblem, useNodePostingRules } from './use-node-posting-rules'
 import dockStyles from './ReplyDock.module.css'
 import { TagInput } from './TagInput'
 import { TopicExtras } from './TopicExtras'
-import { editFieldsFrom, PartialEditError, sameEditFields, useEditSource, useSaveEdit, type EditFields } from './use-edit'
-import { usePostLimits } from './use-post-limits'
+import { editFieldsFrom, sameEditFields, useEditSource, useSaveEdit, type EditFields } from './use-edit'
+import { POST_LIMITS, bodyLength, hasLegacyHiddenTags, titleLength } from './use-post-limits'
 import { useSendShortcut } from './use-send-shortcut'
-
-const MAX_TITLE_LENGTH = 255
-
-const titleLength = (title: string): number => Array.from(title.trim()).length
 
 /**
  * Editing a post. The opening post edits in the wide dialog (title, node,
@@ -44,9 +41,12 @@ export function EditComposer({ target }: { target: EditTarget }): React.JSX.Elem
   const user = useCurrentUser()
   const errorMessage = useComposerErrorMessage()
   const { hint: shortcutHint } = useSendShortcut()
-  const { minTitleLength, maxPostLength } = usePostLimits()
+  const { minTitleLength, maxPostLength } = POST_LIMITS
   const [baseline, setBaseline] = useState<EditFields | null>(null)
   const [fields, setFields] = useState<EditFields | null>(null)
+  const nodes = useCategoryIndex()
+  const slug = target.isFirstPost && fields?.categoryId ? nodes?.byId.get(fields.categoryId)?.slug : undefined
+  const rules = useNodePostingRules(slug)
   const [editReason, setEditReason] = useState('')
   const [lottery, setLottery] = useState<LotteryConfig | null>(null)
   const [attempted, setAttempted] = useState(false)
@@ -63,11 +63,10 @@ export function EditComposer({ target }: { target: EditTarget }): React.JSX.Elem
     setFields(loaded)
   }, [source.data, baseline])
 
-  const isPrivateMessage = source.data?.topic?.archetype === 'private_message'
-  const canAddLottery = target.isFirstPost && !isPrivateMessage && Boolean(features?.lottery) && !source.data?.post.lottery
-  const staff = Boolean(user?.staff || user?.admin || user?.moderator)
-  const lotteryCap = useLotteryLimits(Boolean(lottery)).data?.min_participants_cap ?? null
-  const lotteryProblem = lottery && canAddLottery ? validateLottery(lottery, { cap: lotteryCap, staff }) : null
+  const sourceTopic = source.data?.topic
+  const canAddLottery = target.isFirstPost && features?.lottery && user?.can_create_lottery &&
+    sourceTopic?.mine && sourceTopic.node !== '_profile' && !sourceTopic.game_kind
+  const lotteryProblem = lottery && canAddLottery ? validateLottery(lottery, fields?.title || target.topicTitle) : null
   const dirty = Boolean(fields && baseline && !sameEditFields(fields, baseline)) || lottery !== null
 
   useEffect(() => {
@@ -93,11 +92,30 @@ export function EditComposer({ target }: { target: EditTarget }): React.JSX.Elem
       setNotice(t('composer.extrasInvalid'))
       return
     }
+    if (target.isFirstPost && (fields.categoryId !== baseline.categoryId || fields.tags.join('\n') !== baseline.tags.join('\n'))) {
+      const problem = tagProblem(fields.tags, rules.data?.posting)
+      if (problem) {
+        setNotice(t('composer.tags.' + problem, { count: rules.data?.posting.min_tags }))
+        return
+      }
+    }
+    if (bodyLength(editReason) > 200) {
+      setNotice(t('composer.edit.reasonTooLong'))
+      return
+    }
+    if (target.isFirstPost && titleLength(fields.title) > POST_LIMITS.maxTitleLength) {
+      setNotice(t('composer.titleTooLong', { count: POST_LIMITS.maxTitleLength }))
+      return
+    }
+    if (target.isFirstPost && bodyLength(fields.raw) < POST_LIMITS.minFirstPostLength) {
+      setNotice(t('composer.bodyTooShort', { count: POST_LIMITS.minFirstPostLength }))
+      return
+    }
     if (!fields.raw.trim()) {
       setNotice(t('composer.emptyBody'))
       return
     }
-    if (fields.raw.trim().length > maxPostLength) {
+    if (bodyLength(fields.raw) > maxPostLength) {
       setNotice(t('composer.bodyTooLong', { count: maxPostLength }))
       return
     }
@@ -109,14 +127,14 @@ export function EditComposer({ target }: { target: EditTarget }): React.JSX.Elem
       setNotice(t('composer.edit.unchanged'))
       return
     }
+    if (hasLegacyHiddenTags(fields.raw) && !window.confirm(t('composer.editor.confirmLegacy'))) return
     setNotice(null)
     save.mutate({
       target,
       baseline,
       next: fields,
       editReason,
-      lottery: canAddLottery ? lottery : null,
-      onBodySaved: (raw) => setBaseline((current) => current && { ...current, raw })
+      lottery: canAddLottery ? lottery : null
     })
   }
 
@@ -141,13 +159,8 @@ export function EditComposer({ target }: { target: EditTarget }): React.JSX.Elem
   const cancelClose = useCallback(() => setConfirming(false), [])
 
   const saveError = save.error
-  const conflict =
-    isApiErrorKind(saveError, 'conflict') || (saveError instanceof PartialEditError && isApiErrorKind(saveError.original, 'conflict'))
-  const message = saveError
-    ? saveError instanceof PartialEditError
-      ? t('composer.edit.bodySaved', { message: errorMessage(saveError.original) })
-      : errorMessage(saveError)
-    : notice
+  const conflict = isApiErrorKind(saveError, 'conflict')
+  const message = saveError ? errorMessage(saveError) : notice
   const titleTooShort = attempted && fields !== null && titleLength(fields.title) < minTitleLength
 
   const loadingView = source.isError ? (
@@ -186,7 +199,6 @@ export function EditComposer({ target }: { target: EditTarget }): React.JSX.Elem
     <input
       className={cx(form.input, !target.isFirstPost && styles.reason)}
       value={editReason}
-      maxLength={255}
       placeholder={t('composer.edit.reason')}
       aria-label={t('composer.edit.reason')}
       onChange={(event) => setEditReason(event.target.value)}
@@ -259,10 +271,10 @@ export function EditComposer({ target }: { target: EditTarget }): React.JSX.Elem
     <>
       <Dialog
         open
-        onClose={requestClose}
+        onClose={confirming ? cancelClose : requestClose}
         width={760}
-        title={t('composer.edit.titleFirst')}
-        footer={
+        title={t(confirming ? 'composer.edit.discardTitle' : 'composer.edit.titleFirst')}
+        footer={confirming ? <DiscardChoices onCancel={cancelClose} onDiscard={close} discardLabel={t('composer.edit.discard')} /> :
           <>
             <span className={topicStyles.footerNote}>
               {message ? (
@@ -278,9 +290,10 @@ export function EditComposer({ target }: { target: EditTarget }): React.JSX.Elem
           </>
         }
       >
-        {fields ? (
+        {confirming && <p>{t('composer.edit.discardBody')}</p>}
+        <div hidden={confirming}>{fields ? (
           <div className={topicStyles.form}>
-            {!isPrivateMessage && (
+            {(
               <div className={topicStyles.field}>
                 <label className={topicStyles.label} htmlFor="composer-edit-node">
                   {t('composer.topic.node')}
@@ -297,7 +310,7 @@ export function EditComposer({ target }: { target: EditTarget }): React.JSX.Elem
                 id="composer-edit-title"
                 className={cx(topicStyles.titleInput, titleTooShort && topicStyles.invalid)}
                 value={fields.title}
-                maxLength={MAX_TITLE_LENGTH}
+
                 autoComplete="off"
                 aria-invalid={titleTooShort}
                 onChange={(event) => setField({ title: event.target.value })}
@@ -307,8 +320,8 @@ export function EditComposer({ target }: { target: EditTarget }): React.JSX.Elem
               )}
             </div>
 
-            {!isPrivateMessage && (
-              <TagInput value={fields.tags} onChange={(tags) => setField({ tags })} categoryId={fields.categoryId} />
+            {(
+              <TagInput value={fields.tags} onChange={(tags) => setField({ tags })} node={slug} allowed={rules.data?.posting.tags_restricted ? rules.data.posting.tag_options : undefined} />
             )}
 
             <MarkdownEditor
@@ -323,16 +336,16 @@ export function EditComposer({ target }: { target: EditTarget }): React.JSX.Elem
               onUploadingChange={setUploading}
             />
 
-            {!isPrivateMessage && (
+            {(
               <TopicExtras
                 readPermission={fields.readPermission}
                 onReadPermissionChange={(value) => setField({ readPermission: value })}
                 lottery={canAddLottery ? lottery : null}
                 onLotteryChange={canAddLottery ? setLottery : undefined}
                 lotteryProblem={
-                  attempted && lotteryProblem ? t(`composer.lottery.errors.${lotteryProblem.key}`, lotteryProblem.values ?? {}) : null
+                  attempted && lotteryProblem ? t(`composer.lottery.errors.${lotteryProblem.key}`) : null
                 }
-                lotteryCap={staff ? null : lotteryCap}
+                maxReadTier={source.data?.topic?.max_trust_level ?? user?.trust_level ?? 0}
               />
             )}
 
@@ -340,9 +353,8 @@ export function EditComposer({ target }: { target: EditTarget }): React.JSX.Elem
           </div>
         ) : (
           loadingView
-        )}
+        )}</div>
       </Dialog>
-      {discardDialog}
     </>
   )
 }

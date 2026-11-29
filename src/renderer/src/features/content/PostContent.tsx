@@ -1,4 +1,5 @@
 import { useMemo, useRef } from 'react'
+import { siteAttachmentKind } from '@shared/site-attachment'
 import type { Post } from '../../api/types'
 import { cx } from '../../lib/cx'
 import { useLinkInterception } from '../../lib/open-link'
@@ -25,8 +26,14 @@ export function PostContent({ html, post, size = 'body', className }: PostConten
   useLinkInterception(container)
 
   const content = useMemo(() => {
-    const context: RenderContext = { post, images: [] }
-    return renderChildren(sanitizeCooked(html), context, 'c')
+    const fragment = sanitizeCooked(html)
+    const links = Array.from(fragment.querySelectorAll('a.onebox[href]'), a => a.getAttribute('href')!)
+    const previewUrls = [...new Set(links.filter(href => {
+      const url = URL.parse(href)
+      return url && /^https?:$/.test(url.protocol) && !siteAttachmentKind(url)
+    }))].slice(0, 20)
+    const context: RenderContext = { post, images: [], previewUrls }
+    return renderChildren(fragment, context, 'c')
   }, [html, post])
 
   return (

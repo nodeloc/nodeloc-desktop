@@ -9,7 +9,7 @@ export function parseDate(value: string | number | null | undefined): Date | nul
   return Number.isNaN(date.getTime()) ? null : date
 }
 
-/** "3 分钟前"-style times for the last month, then a short date. Empty for invalid input. */
+/** "3 分钟前"-style times for the last week, then a short date. Empty for invalid input. */
 export function formatRelativeTime(iso: string | null | undefined, locale: string, now: number = Date.now()): string {
   const date = parseDate(iso)
   if (!date) return ''
@@ -20,7 +20,7 @@ export function formatRelativeTime(iso: string | null | undefined, locale: strin
   if (elapsed < MINUTE) return relative.format(0, 'second')
   if (elapsed < HOUR) return relative.format(Math.round(seconds / MINUTE), 'minute')
   if (elapsed < DAY) return relative.format(Math.round(seconds / HOUR), 'hour')
-  if (elapsed < 30 * DAY) return relative.format(Math.round(seconds / DAY), 'day')
+  if (elapsed <= 7 * DAY) return relative.format(Math.round(seconds / DAY), 'day')
 
   const sameYear = date.getFullYear() === new Date(now).getFullYear()
   return new Intl.DateTimeFormat(locale, {

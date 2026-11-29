@@ -59,15 +59,8 @@
 
 .pillNew,
 .pillNew:hover {
-  color: #ffffff;
+  color: var(--on-accent);
   background: var(--accent);
-}
-
-@media (prefers-color-scheme: dark) {
-  .pillNew,
-  .pillNew:hover {
-    color: var(--neutral-900);
-  }
 }
 
 @keyframes rise {

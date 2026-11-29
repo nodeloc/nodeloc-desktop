@@ -1,60 +1,51 @@
-import { Bell, ChevronLeft, ChevronRight, Search } from 'lucide-react'
-import { useEffect, useRef, useState, type FormEvent } from 'react'
+import { ChevronLeft, ChevronRight, Bell, CircleHelp, Search } from 'lucide-react'
+import { useEffect, type ReactNode } from 'react'
 import { useTranslation } from 'react-i18next'
-import { useLocation, useNavigate } from 'react-router'
-import appIcon from '../assets/app-icon.png'
+import { useNavigate } from 'react-router'
+import wordmark from '../../../../invox/branding/nodeloc-wordmark-duotone.svg'
 import { IconButton } from '../components/Button'
-import { useIsSignedIn } from '../features/account/use-session'
+import { useRequireSignIn } from '../features/account/use-session'
+import { InboxPopover, useInboxPopover } from '../features/inbox/InboxPopover'
 import { useNotificationCounts } from '../features/inbox/use-notifications'
-import { cx } from '../lib/cx'
-import { paths } from '../lib/routes'
+import { useShortcutsUi } from '../features/shortcuts/shortcuts-store'
+import { useThemeSource } from './ThemeSwitcher'
 import styles from './TitleBar.module.css'
+import { OnboardingEntry } from './OnboardingEntry'
 
-/**
- * Draggable custom title bar; Windows draws the caption buttons on the right.
- * `compact` (pop-out windows) drops the brand column that lines up with the rail and sidebar.
- */
-export function TitleBar({ compact = false }: { compact?: boolean }): React.JSX.Element {
+export function TitleBar({ navigationTools }: { navigationTools?: ReactNode }): React.JSX.Element {
   const { t } = useTranslation()
   const navigate = useNavigate()
-  const location = useLocation()
-  const signedIn = useIsSignedIn()
+  const requireSignIn = useRequireSignIn()
   const counts = useNotificationCounts()
-  const input = useRef<HTMLInputElement>(null)
-  const [query, setQuery] = useState('')
+  const priority = counts?.unreadHighPriority ?? 0
+  const inboxOpen = useInboxPopover((state) => state.open)
+  const toggleInbox = useInboxPopover((state) => state.toggle)
+  const switcher = useShortcutsUi((state) => state.setSwitcherOpen)
+  const { setSource } = useThemeSource()
+  const help = useShortcutsUi((state) => state.setHelpOpen)
 
-  // Keep the box in step with the search page's query.
   useEffect(() => {
-    if (location.pathname === '/search') setQuery(new URLSearchParams(location.search).get('q') ?? '')
-  }, [location.pathname, location.search])
-
-  useEffect(() => {
-    const onKeyDown = (event: KeyboardEvent): void => {
-      if (event.ctrlKey && event.shiftKey && event.key.toLowerCase() === 'f') {
+    const searchShortcut = (event: KeyboardEvent): void => {
+      if (!event.ctrlKey || !event.shiftKey || event.altKey || event.metaKey || event.defaultPrevented) return
+      if (event.key.toLowerCase() === 'l') {
         event.preventDefault()
-        input.current?.focus()
-        input.current?.select()
+        setSource(window.matchMedia('(prefers-color-scheme: dark)').matches ? 'light' : 'dark')
+      } else if (event.key.toLowerCase() === 'f') {
+        event.preventDefault()
+        navigate('/search')
       }
     }
-    window.addEventListener('keydown', onKeyDown)
-    return () => window.removeEventListener('keydown', onKeyDown)
-  }, [])
-
-  const submit = (event: FormEvent): void => {
-    event.preventDefault()
-    const trimmed = query.trim()
-    if (trimmed) navigate(paths.search(trimmed))
-  }
-
-  const unread = counts?.allUnread ?? 0
+    window.addEventListener('keydown', searchShortcut)
+    return () => window.removeEventListener('keydown', searchShortcut)
+  }, [navigate, setSource])
 
   return (
-    <header className={cx(styles.titleBar, compact && styles.compact)}>
+    <header className={styles.titleBar}>
       <div className={styles.brand}>
-        <img className={styles.mark} src={appIcon} alt="" width={20} height={20} draggable={false} />
-        <span className={styles.name}>NodeLoc</span>
+        <img src={wordmark} alt="nodeloc" width={84} height={25} draggable={false} />
       </div>
       <div className={styles.navigation}>
+        {navigationTools}
         <IconButton label={t('nav.back')} size="sm" onClick={() => navigate(-1)}>
           <ChevronLeft />
         </IconButton>
@@ -62,26 +53,38 @@ export function TitleBar({ compact = false }: { compact?: boolean }): React.JSX.
           <ChevronRight />
         </IconButton>
       </div>
-      <form className={styles.search} role="search" onSubmit={submit}>
-        <Search className={styles.searchIcon} />
-        <input
-          ref={input}
-          type="search"
-          value={query}
-          onChange={(event) => setQuery(event.target.value)}
-          placeholder={t('nav.searchPlaceholder')}
-          aria-label={t('nav.search')}
-          spellCheck={false}
-        />
-      </form>
-      {signedIn && (
-        <div className={styles.tools}>
-          <IconButton label={t('nav.inbox')} size="sm" className={styles.inbox} onClick={() => navigate('/inbox')}>
-            <Bell fill={unread > 0 ? 'currentColor' : 'none'} />
-            {unread > 0 && <span className={styles.badge}>{unread > 99 ? '99+' : unread}</span>}
-          </IconButton>
-        </div>
-      )}
+      <button
+        type="button"
+        className={styles.search}
+        aria-label={t('nav.search')}
+        aria-haspopup="dialog"
+        onClick={() => switcher(true)}
+      >
+        <Search size={15} />
+        <span>{t('nav.searchPlaceholder')}</span>
+        <kbd>Ctrl K</kbd>
+      </button>
+      <div className={styles.tools}>
+        <OnboardingEntry />
+        <IconButton
+          label={t('nav.inbox')}
+          size="sm"
+          className={styles.inbox}
+          aria-haspopup="dialog"
+          aria-expanded={inboxOpen}
+          onClick={() => {
+            if (requireSignIn()) toggleInbox()
+          }}
+        >
+          <Bell />
+          {priority > 0 ? <span className={styles.badge}>{priority > 99 ? '99+' : priority}</span>
+            : !!counts?.allUnread && <span className={styles.unreadDot} aria-label={t('chat.unread', { count: counts.allUnread })} />}
+        </IconButton>
+        <IconButton label={t('shortcuts.help.title')} size="sm" onClick={() => help(true)}>
+          <CircleHelp />
+        </IconButton>
+      </div>
+      <InboxPopover />
     </header>
   )
 }

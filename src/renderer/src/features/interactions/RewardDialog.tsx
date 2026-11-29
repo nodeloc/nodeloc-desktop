@@ -14,17 +14,8 @@ import { CURRENT_USER_KEY, useCurrentUser } from '../account/use-session'
 import styles from './RewardDialog.module.css'
 
 const PRESETS = [1, 5, 10, 20, 50]
-const NOTE_LIMIT = 100
+const NOTE_LIMIT = 200
 
-interface RewardResponse {
-  success: boolean
-  error?: string
-}
-
-/**
- * discourse-reward: tip energy to a post. One tip per person per post, capped
- * by trust level. Failures come back as HTTP 200 with `success: false`.
- */
 export function RewardDialog({ post, open, onClose }: { post: Post; open: boolean; onClose: () => void }): React.JSX.Element {
   const { t, i18n } = useTranslation()
   const errorMessage = useErrorMessage()
@@ -36,27 +27,20 @@ export function RewardDialog({ post, open, onClose }: { post: Post; open: boolea
   const [busy, setBusy] = useState(false)
 
   const balance = user?.gamification_score
-  const valid = Number.isInteger(amount) && amount > 0
+  const valid = Number.isSafeInteger(amount) && amount > 0 && Array.from(note.trim()).length <= NOTE_LIMIT
 
   const submit = async (event: FormEvent): Promise<void> => {
     event.preventDefault()
-    if (!valid) return
+    if (busy || !valid) return
     setBusy(true)
     setError(null)
     try {
-      const form: Array<[string, string | number]> = [
-        ['post_id', post.id],
-        ['amount', amount]
-      ]
-      if (note.trim()) form.push(['note', note.trim()])
-      const response = await apiRequest<RewardResponse>({ method: 'POST', path: '/reward/give', form, priority: 'user' })
-      if (!response.success) {
-        setError(response.error ?? t('errors.unknown'))
-        return
-      }
+      await apiRequest({ method: 'POST', path: `/api/v1/posts/${post.id}/tips`, json: { amount, note: note.trim() }, priority: 'user' })
       showToast(t('interactions.reward.success', { amount, username: post.username }), 'success')
+      void queryClient.invalidateQueries({ queryKey: ['post-points', post.id] })
       void queryClient.invalidateQueries({ queryKey: ['topic', post.topic_id] })
       void queryClient.invalidateQueries({ queryKey: CURRENT_USER_KEY })
+      void queryClient.invalidateQueries({ queryKey: ['points-balance'] })
       setNote('')
       onClose()
     } catch (caught) {
@@ -98,7 +82,6 @@ export function RewardDialog({ post, open, onClose }: { post: Post; open: boolea
           <span>{t('interactions.reward.note')}</span>
           <input
             type="text"
-            maxLength={NOTE_LIMIT}
             value={note}
             placeholder={t('interactions.reward.notePlaceholder')}
             onChange={(event) => setNote(event.target.value)}

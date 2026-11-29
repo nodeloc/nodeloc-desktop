@@ -6,11 +6,13 @@ export interface ReplyTarget {
   topicTitle: string
   replyToPostNumber?: number
   replyToUsername?: string
-  /** Prefills a Discourse `[quote]` block. */
+  /** Prefills a Markdown quote with a link to the original post. */
   quote?: { username: string; postNumber: number; text: string }
 }
 
 export interface NewTopicOptions {
+  trade?: boolean
+  draftKey?: string
   /** Preselected node. */
   categoryId?: number
 }

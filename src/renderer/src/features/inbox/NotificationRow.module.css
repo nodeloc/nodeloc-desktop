@@ -3,9 +3,9 @@
   align-items: center;
   gap: var(--space-4);
   width: 100%;
-  padding: var(--space-4) var(--space-6);
+  padding: 12px 20px 12px 28px;
   border: none;
-  border-radius: var(--radius-lg);
+  border-bottom: 1px solid var(--divider);
   text-align: left;
   background: transparent;
 }
@@ -15,7 +15,7 @@
 }
 
 .unread {
-  background: color-mix(in srgb, var(--accent) 5%, transparent);
+  background: var(--selected);
 }
 
 .priority .sentence {
@@ -51,18 +51,20 @@
   border: 2px solid var(--bg);
   border-radius: 50%;
   font-size: 10px;
-  color: #ffffff;
+  color: var(--on-accent);
   background: var(--accent);
 }
 
 .typeBadge[data-type^='liked'],
 .typeBadge[data-type='reaction'] {
+  color: #301218;
   background: var(--love);
 }
 
 .typeBadge[data-type='reward_received'],
 .typeBadge[data-type='lottery_result'],
 .typeBadge[data-type='topic_featured'] {
+  color: #35200d;
   background: var(--accent-2);
 }
 
@@ -95,4 +97,14 @@
   height: 8px;
   border-radius: 50%;
   background: var(--accent);
+}
+.excerpt {
+  font-size: 13px;
+  color: var(--muted-62);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.time {
+  flex: none;
 }

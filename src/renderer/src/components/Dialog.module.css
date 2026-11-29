@@ -6,7 +6,7 @@
   align-items: center;
   justify-content: center;
   padding: var(--space-8);
-  background: rgb(0 0 0 / 0.45);
+  background: rgb(11 31 24 / .55);
   animation: fade-in 140ms var(--ease-standard);
 }
 

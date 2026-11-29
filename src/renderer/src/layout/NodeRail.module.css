@@ -5,14 +5,14 @@
   align-items: center;
   gap: var(--space-3);
   width: var(--rail-width);
-  padding: var(--space-3) 0;
+  padding: 4px 0 12px;
   background: var(--header-bg);
   user-select: none;
 }
 
 .nodes {
   display: flex;
-  flex: 1;
+  flex: 0 1 auto;
   flex-direction: column;
   align-items: center;
   gap: var(--space-3);
@@ -43,7 +43,7 @@
   font-weight: 600;
   line-height: 1.4;
   letter-spacing: 0.04em;
-  color: var(--muted-45);
+  color: color-mix(in srgb, var(--header-text) 70%, var(--header-bg));
   white-space: nowrap;
   text-overflow: ellipsis;
 }
@@ -53,7 +53,7 @@
   width: 32px;
   height: 2px;
   border-radius: 1px;
-  background: var(--divider);
+  background: var(--rail-chip);
 }
 
 .item {
@@ -62,19 +62,22 @@
   flex: none;
   justify-content: center;
   width: 100%;
-  color: var(--muted-72);
+  color: color-mix(in srgb, var(--header-text) 40%, var(--accent));
+  border: 0;
+  padding: 0;
+  background: transparent;
 }
 
 .icon {
   display: flex;
   align-items: center;
   justify-content: center;
-  width: 46px;
-  height: 46px;
+  width: 48px;
+  height: 48px;
   overflow: hidden;
   border-radius: 50%;
   font-size: 22px;
-  background: color-mix(in srgb, var(--text) 8%, transparent);
+  background: var(--rail-chip);
   transition:
     background-color var(--duration-quick) var(--ease-standard),
     color var(--duration-quick) var(--ease-standard);
@@ -89,26 +92,21 @@
 }
 
 .item:hover .icon {
-  color: var(--text);
-  background: color-mix(in srgb, var(--text) 14%, transparent);
+  color: var(--header-text);
+  background: color-mix(in srgb, var(--header-text) 15%, var(--rail-chip));
+  border-radius: 16px;
 }
 
 .active .icon,
 .active:hover .icon {
-  color: #ffffff;
-  background: color-mix(in srgb, var(--accent) 76%, transparent);
+  color: var(--link);
+  background: var(--selected);
+  border-radius: 16px;
 }
 
 .plain.active .icon,
 .plain:hover .icon {
   background: transparent;
-}
-
-@media (prefers-color-scheme: dark) {
-  .active .icon,
-  .active:hover .icon {
-    color: var(--neutral-900);
-  }
 }
 
 /* Discord's selection pill on the rail edge. */
@@ -119,7 +117,7 @@
   width: 4px;
   height: 0;
   border-radius: 0 4px 4px 0;
-  background: var(--text);
+  background: var(--header-text);
   transform: translateY(-50%);
   transition: height var(--duration-quick) var(--ease-standard);
 }
@@ -160,4 +158,13 @@
   width: 16px;
   height: 16px;
   border-radius: 50%;
+}
+
+.rail > .item:first-child .icon {
+  background: #fff;
+}
+
+.railNode {
+  flex: none;
+  width: 100%;
 }

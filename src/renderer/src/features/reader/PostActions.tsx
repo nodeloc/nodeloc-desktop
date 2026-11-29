@@ -1,4 +1,6 @@
-import { Bookmark, Ellipsis, ExternalLink, Eye, Flag, History, Link, Pencil, Quote, Reply, Rocket, Trash2, Trophy, Wallet, Zap } from 'lucide-react'
+import { AnswerAction } from './AnswerAction'
+import { TopicShare } from '../social/TopicShare'
+import { Bookmark, Ellipsis, ExternalLink, Eye, Flag, History, Link, Pencil, Quote, Reply, Trash2, Trophy, Wallet, Zap } from 'lucide-react'
 import { SITE_ORIGIN } from '@shared/site'
 import { useState } from 'react'
 import { useTranslation } from 'react-i18next'
@@ -10,7 +12,9 @@ import { showToast } from '../../components/toast-store'
 import { formatCount } from '../../lib/format'
 import { useIsSignedIn, useRequireSignIn } from '../account/use-session'
 import { useComposer } from '../composer/composer-store'
-import { BoostBar } from '../interactions/BoostBar'
+import { useQuery } from '@tanstack/react-query'
+import { apiRequest } from '../../api/client'
+import { useInView } from '../nodes/use-in-view'
 import { DeletePostDialog } from '../interactions/DeletePostDialog'
 import { FeatureTopicDialog, useCanFeatureTopic } from '../interactions/FeatureTopicDialog'
 import { FlagDialog, flagOptions } from '../interactions/FlagDialog'
@@ -22,6 +26,7 @@ import { useDeletePost } from '../interactions/use-post-management'
 import { VoteControl } from '../interactions/VoteControl'
 import styles from './PostActions.module.css'
 import { useActiveTopic } from './reader-store'
+import { getNumber } from './v1-topic'
 
 interface PostActionsProps {
   post: Post
@@ -49,20 +54,36 @@ export function PostActions({ post, views, topic }: PostActionsProps): React.JSX
   const site = useSite().data
   const openReply = useComposer((state) => state.openReply)
   const openEdit = useComposer((state) => state.openEdit)
-  const activeTitle = useActiveTopic((state) => (state.topic?.id === post.topic_id ? state.topic.title : ''))
+  const active = useActiveTopic(s => s.topic?.id === post.topic_id ? s.topic : null)
+  const activeTitle = active?.title ?? ''
   const override = usePostOverride(post.id)
   const local = useLocalPost(post)
   const toggleBookmark = useBookmarkToggle()
   const deletePost = useDeletePost()
   const canFeature = useCanFeatureTopic(topic)
+  const [openedMenu, setOpenedMenu] = useState(false)
+  const permissions = useQuery({
+    queryKey: ['topic', post.topic_id, 'post-permissions', post.post_number],
+    enabled: openedMenu && signedIn && post.post_number > 1 && !post.can_edit && !post.can_delete,
+    queryFn: () => getNumber(post.topic_id, post.post_number), staleTime: 30000
+  })
   const [dialog, setDialog] = useState<ActionDialog | null>(null)
-  const [boosting, setBoosting] = useState(false)
+  const [actionsElement, setActionsElement] = useState<HTMLDivElement | null>(null)
+  const visible = useInView(actionsElement, actionsElement?.ownerDocument.documentElement ?? null)
+  const points = useQuery({
+    queryKey: ['post-points', post.id], enabled: visible, staleTime: 60000,
+    queryFn: () => apiRequest<{ tips: Array<{ from: string; amount: number; note?: string }> }>({ path: '/api/v1/posts/' + post.id + '/points', priority: 'background' })
+  })
+  const envelope = active?.red_envelope
+  const claim = envelope?.claims?.find(c => c.post_id === post.id)
+  const bestClaim = !!claim && envelope && envelope.claimed_count >= envelope.total_count && envelope.claims?.reduce((best,c) => c.points > best.points ? c : best).post_id === post.id
+  const rewards = points.data?.tips ?? []
 
   const topicTitle = topic?.title ?? activeTitle
   const url = `${SITE_ORIGIN}${post.post_url}`
   const bookmarked = override?.bookmarked ?? post.bookmarked
-  const rewardTotal = (post.rewards ?? []).reduce((sum, reward) => sum + (reward.is_deduct ? -reward.amount : reward.amount), 0)
-  const rewardNames = (post.rewards ?? []).map((reward) => `${reward.username} +${reward.amount}${reward.note ? `：${reward.note}` : ''}`)
+  const rewardTotal = rewards.reduce((sum, reward) => sum + reward.amount, 0)
+  const rewardNames = rewards.map((reward) => `${reward.from} +${reward.amount}${reward.note ? `：${reward.note}` : ''}`)
   const isReply = post.post_number > 1
   const closeDialog = (): void => setDialog(null)
 
@@ -89,12 +110,12 @@ export function PostActions({ post, views, topic }: PostActionsProps): React.JSX
       key: 'browser',
       label: t('reader.openInBrowser'),
       icon: <ExternalLink />,
-      onSelect: () => void window.nodeloc.shell.openExternal(url)
+      onSelect: () => void window.nodeloc.browser.open(url)
     }
   ]
 
   const manage: MenuItem[] = []
-  if (post.can_edit && !local.deleted) {
+  if ((permissions.data?.can_edit ?? post.can_edit) && !local.deleted) {
     manage.push({
       key: 'edit',
       label: t('interactions.manage.edit'),
@@ -134,16 +155,14 @@ export function PostActions({ post, views, topic }: PostActionsProps): React.JSX
   if (topic?.details?.can_flag_topic) {
     manage.push({ key: 'flagTopic', label: t('interactions.flag.topicAction'), icon: <Flag />, onSelect: () => setDialog('flagTopic') })
   }
-  if (post.can_delete && !local.deleted) {
+  if ((permissions.data?.can_delete ?? post.can_delete) && !local.deleted) {
     manage.push({ key: 'delete', label: t('interactions.manage.delete'), icon: <Trash2 />, danger: true, onSelect: () => setDialog('delete') })
   }
   if (manage.length > 0) menu.push('separator', ...manage)
 
   return (
     <>
-      <BoostBar post={post} composing={boosting} onCloseComposer={() => setBoosting(false)} />
-
-      <div className={styles.actions}>
+      <div className={styles.actions} ref={setActionsElement}>
         {post.vote_score !== undefined && (
           <VoteControl
             postId={post.id}
@@ -155,8 +174,6 @@ export function PostActions({ post, views, topic }: PostActionsProps): React.JSX
               canVoteUp: post.can_vote_up ?? false,
               canVoteDown: post.can_vote_down ?? false
             }}
-            reactions={post.reactions}
-            reactionUsersCount={post.reaction_users_count}
           />
         )}
 
@@ -164,17 +181,19 @@ export function PostActions({ post, views, topic }: PostActionsProps): React.JSX
           {t('reader.reply')}
         </Button>
 
+        {isReply && signedIn && active?.details.can_accept && !post.yours && post.user_id !== active.user_id && post.post_type === 1 && !post.hidden && !local.deleted &&
+          <AnswerAction topicId={post.topic_id} postId={post.id} accepted={active.details.accepted_answer?.post_id === post.id} />}
         {rewardTotal > 0 && (
           <span className={styles.chip} data-tone="accent2" title={`${t('reader.rewardsTitle')}\n${rewardNames.join('\n')}`}>
             <Zap fill="currentColor" />
-            {t('reader.rewards', { amount: formatCount(rewardTotal, i18n.language), count: post.rewards?.length ?? 0 })}
+            {t('reader.rewards', { amount: formatCount(rewardTotal, i18n.language), count: rewards.length })}
           </span>
         )}
 
-        {post.red_envelope_claim && (
+        {claim && (
           <span className={styles.chip} data-tone="danger">
             <Wallet />
-            {t('reader.claimedEnvelope', { points: post.red_envelope_claim.points_received })}
+            {t('reader.claimedEnvelope', { points: claim.points })}{bestClaim && ' · '+t('reader.envelope.best')}
           </span>
         )}
 
@@ -187,16 +206,6 @@ export function PostActions({ post, views, topic }: PostActionsProps): React.JSX
 
         <span className={styles.spacer} />
 
-        {local.canBoost && !local.deleted && (
-          <IconButton
-            label={t('interactions.boost.action')}
-            size="sm"
-            className={boosting ? styles.boosting : undefined}
-            onClick={() => setBoosting((open) => !open)}
-          >
-            <Rocket />
-          </IconButton>
-        )}
         {!post.yours && (
           <IconButton
             label={t('interactions.reward.action')}
@@ -213,13 +222,14 @@ export function PostActions({ post, views, topic }: PostActionsProps): React.JSX
           label={bookmarked ? t('interactions.bookmark.remove') : t('interactions.bookmark.add')}
           size="sm"
           className={bookmarked ? styles.bookmarked : undefined}
-          onClick={() => void toggleBookmark(post.id, bookmarked)}
+          onClick={() => void toggleBookmark(post.id, bookmarked, post.bookmark_id)}
         >
           <Bookmark fill={bookmarked ? 'currentColor' : 'none'} />
         </IconButton>
+        {!local.deleted && <TopicShare id={post.topic_id} floor={post.post_number} iconOnly />}
         <DropdownMenu
           trigger={({ toggle }) => (
-            <IconButton label={t('interactions.more')} size="sm" onClick={toggle}>
+            <IconButton label={t('interactions.more')} size="sm" onClick={() => { setOpenedMenu(true); toggle() }}>
               <Ellipsis strokeWidth={2.5} />
             </IconButton>
           )}
@@ -230,7 +240,7 @@ export function PostActions({ post, views, topic }: PostActionsProps): React.JSX
       {dialog === 'reward' && <RewardDialog post={post} open onClose={closeDialog} />}
       {dialog === 'history' && <RevisionsDialog post={post} open onClose={closeDialog} />}
       {dialog === 'flagPost' && <FlagDialog target={{ kind: 'post', post }} open onClose={closeDialog} />}
-      {dialog === 'flagTopic' && topic && <FlagDialog target={{ kind: 'topic', topicId: topic.id }} open onClose={closeDialog} />}
+      {dialog === 'flagTopic' && topic && <FlagDialog target={{ kind: 'topic', topicId: topic.id, postId: post.id }} open onClose={closeDialog} />}
       {dialog === 'feature' && topic && <FeatureTopicDialog topic={topic} open onClose={closeDialog} />}
       {dialog === 'delete' && <DeletePostDialog open onClose={closeDialog} onConfirm={() => void deletePost(post)} />}
     </>

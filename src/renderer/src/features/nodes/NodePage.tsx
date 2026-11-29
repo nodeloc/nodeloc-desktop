@@ -1,5 +1,5 @@
-import { Search } from 'lucide-react'
-import { useMemo, useState } from 'react'
+import { Hash, Search } from 'lucide-react'
+import { useMemo } from 'react'
 import { useTranslation } from 'react-i18next'
 import { Navigate, useNavigate, useParams } from 'react-router'
 import { isApiErrorKind } from '../../api/client'
@@ -8,9 +8,9 @@ import { IconButton } from '../../components/Button'
 import { SkeletonGroup, SkeletonLine } from '../../components/Skeleton'
 import { NotFoundPage } from '../../layout/NotFoundPage'
 import { NODE_VIEWS, paths, type NodeView } from '../../lib/routes'
-import { PeriodSelect } from '../feed/PeriodSelect'
-import { categorySource, type TopPeriod } from '../feed/topic-list-source'
-import { TopicList } from '../feed/TopicList'
+import { useIsSignedIn } from '../account/use-session'
+import { categorySource } from '../feed/topic-list-source'
+import { ComposeTopicButton, TopicList } from '../feed/TopicList'
 import { TopicRowSkeleton } from '../feed/TopicRowSkeleton'
 import { NodeLoadError } from './NodeLoadError'
 import styles from './NodePage.module.css'
@@ -21,20 +21,22 @@ import { nodeListPath, useNode } from './use-node'
 export function NodePage(): React.JSX.Element {
   const { t } = useTranslation()
   const navigate = useNavigate()
-  const { slug = '', view = 'latest' } = useParams()
-  const [period, setPeriod] = useState<TopPeriod>('weekly')
+  const { slug = '', nodeTag, view: param = 'latest' } = useParams()
+  const view = param === 'top' ? 'rising' : param
 
   const node = useNode(slug)
+  const signedIn = useIsSignedIn()
   const site = useSite()
   const index = useCategoryIndex()
 
   const validView = (NODE_VIEWS as readonly string[]).includes(view)
   const nodeView = view as NodeView
   const listPath = node.data ? nodeListPath(node.data) : null
-  const source = useMemo(
-    () => (listPath ? categorySource(listPath, nodeView, period) : null),
-    [listPath, nodeView, period]
-  )
+  const source = useMemo(() => {
+    if (!listPath) return null
+    const source = categorySource(listPath, nodeView)
+    return nodeTag ? { ...source, key: [...source.key, nodeTag], query: { ...source.query, tag: nodeTag } } : source
+  }, [listPath, nodeView, nodeTag])
 
   if (!validView) return <NotFoundPage />
 
@@ -45,16 +47,22 @@ export function NodePage(): React.JSX.Element {
 
     return (
       <TopicList
-        key={`${slug}:${nodeView}`}
+        key={`${slug}:${nodeTag ?? ''}:${nodeView}`}
         source={source}
-        title={category.name}
-        nav={<NodeViewTabs slug={slug} />}
+        filterTopic={nodeView === 'unanswered' ? topic => topic.reply_count === 0 : undefined}
+        title={nodeTag ? '#' + nodeTag : t('deskFeed.allTopics')}
+        icon={<Hash />}
+        subtitle={category.description_text ?? category.name}
+        nav={<NodeViewTabs slug={slug} tag={nodeTag} />}
         actions={
           <>
-            {nodeView === 'top' && <PeriodSelect value={period} onChange={setPeriod} />}
-            <IconButton label={t('nodes.searchInNode')} onClick={() => navigate(paths.search(`#${category.slug}`))}>
+            <IconButton
+              label={t('nodes.searchInNode')}
+              onClick={() => navigate(`/search?scope=topics&node=${encodeURIComponent(category.slug)}`)}
+            >
               <Search />
             </IconButton>
+            <ComposeTopicButton categoryId={category.id} disabled={signedIn && category.permission === 0} />
           </>
         }
         emptyTitle={t('nodes.emptyTopics')}

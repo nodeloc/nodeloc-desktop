@@ -10,8 +10,8 @@
   flex: none;
   align-items: center;
   gap: var(--space-4);
-  height: 48px;
-  padding: 0 var(--space-4) 0 var(--space-6);
+  height: 52px;
+  padding: 0 12px 0 20px;
   border-bottom: 1px solid var(--divider);
 }
 
@@ -51,8 +51,8 @@
   flex: none;
   max-width: 60%;
   overflow: hidden;
-  font-size: 16px;
-  font-weight: 600;
+  font-size: 17px;
+  font-weight: 700;
   white-space: nowrap;
   text-overflow: ellipsis;
 }
@@ -84,4 +84,58 @@
 .actions .active:hover:not(:disabled) {
   color: var(--accent);
   background: color-mix(in srgb, var(--accent) 12%, transparent);
+}
+.find {
+  position: relative;
+}
+.find label {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  width: clamp(80px, 14vw, 180px);
+  height: 30px;
+  padding: 0 9px;
+  border-radius: 8px;
+  background: var(--surface);
+  color: var(--muted-55);
+  border: 1px solid var(--divider);
+}
+.find input {
+  --field-focus-indicator: none;
+  width: 100%;
+  border: 0;
+  background: none;
+  color: var(--text);
+  font-size: 12px;
+  outline: none;
+}
+.find label:has(input:focus) {
+  border-color: var(--focus-border);
+}
+.hits {
+  position: absolute;
+  z-index: 10;
+  top: 34px;
+  right: 0;
+  width: min(310px, 48vw);
+  max-height: 300px;
+  overflow: auto;
+  padding: 6px;
+  background: var(--bg);
+  border: 1px solid var(--divider);
+  border-radius: 10px;
+  box-shadow: var(--elevation-md);
+}
+.hits a,
+.hits p {
+  display: block;
+  padding: 6px 8px;
+  font-size: 13px;
+  color: var(--text);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.hits a:hover {
+  background: var(--selected);
 }

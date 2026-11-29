@@ -3,6 +3,9 @@ import { defineMessages } from '../../i18n/define'
 export default defineMessages({
   'zh-CN': {
     title: '搜索',
+    relatedNodes: '相关节点',
+    relatedTags: '相关标签',
+    relatedUsers: '相关用户',
     placeholder: '搜索帖子、节点、用户和应用',
     clear: '清除',
     scopeLabel: '搜索范围',
@@ -11,7 +14,9 @@ export default defineMessages({
     scopes: {
       all: '全部',
       nodes: '节点',
-      topics: '帖子',
+      topics: '主题',
+      posts: '评论',
+      tags: '标签',
       users: '用户',
       apps: '应用',
       media: '媒体'
@@ -26,8 +31,9 @@ export default defineMessages({
       toggle: '高级筛选',
       reset: '重置',
       syntax: '搜索语法',
-      node: '节点',
-      anyNode: '全部节点',
+      node: '范围',
+      anyNode: '全站',
+      time: '时间', anyTime: '不限',
       tags: '标签',
       tagsPlaceholder: '多个标签用逗号分隔',
       author: '作者',
@@ -74,6 +80,9 @@ export default defineMessages({
   },
   en: {
     title: 'Search',
+    relatedNodes: 'Related nodes',
+    relatedTags: 'Related tags',
+    relatedUsers: 'Related users',
     placeholder: 'Search posts, nodes, users and apps',
     clear: 'Clear',
     scopeLabel: 'Search scope',
@@ -82,7 +91,9 @@ export default defineMessages({
     scopes: {
       all: 'All',
       nodes: 'Nodes',
-      topics: 'Posts',
+      topics: 'Topics',
+      posts: 'Comments',
+      tags: 'Tags',
       users: 'Users',
       apps: 'Apps',
       media: 'Media'
@@ -98,7 +109,8 @@ export default defineMessages({
       reset: 'Reset',
       syntax: 'Search syntax',
       node: 'Node',
-      anyNode: 'All nodes',
+      anyNode: 'Site-wide',
+      time: 'Time', anyTime: 'Any time',
       tags: 'Tags',
       tagsPlaceholder: 'Separate tags with commas',
       author: 'Author',

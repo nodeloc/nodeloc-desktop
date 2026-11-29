@@ -32,7 +32,12 @@ export function NodeIcon({ name, color, logo, logoDark, size = 32, shape = 'circ
   return (
     <span
       className={cx(styles.icon, styles.fallback, styles[shape], className)}
-      style={{ ...style, background: color ? `#${color}` : undefined, fontSize: Math.round(size * 0.44) }}
+      style={{
+        ...style,
+        background: color ? `#${color}` : undefined,
+        color: color ? '#fff' : undefined,
+        fontSize: Math.round(size * 0.44)
+      }}
       aria-hidden="true"
     >
       {Array.from(name)[0]?.toUpperCase()}

@@ -4,19 +4,21 @@
   z-index: 850;
   display: flex;
   justify-content: center;
-  padding: 12vh var(--space-8) var(--space-8);
-  background: rgb(0 0 0 / 0.4);
+  padding: min(110px, 12vh) 16px 24px;
+  align-items: flex-start;
+  background: rgb(11 31 24 / 0.55);
   animation: fade-in 120ms var(--ease-standard);
 }
 
 .panel {
   display: flex;
   flex-direction: column;
-  width: 580px;
+  width: 680px;
   max-width: 100%;
   max-height: min(560px, 76vh);
   overflow: hidden;
-  border-radius: var(--radius-lg);
+  border-radius: 14px;
+  border: 1px solid var(--divider);
   background: var(--bg);
   box-shadow: var(--elevation-lg);
   animation: rise-in 160ms var(--ease-standard);
@@ -33,14 +35,18 @@
 }
 
 .input {
+  --field-focus-indicator: none;
   flex: 1;
   min-width: 0;
-  height: 50px;
+  height: 56px;
   border: none;
-  font-size: 15px;
+  font-size: 17px;
   color: var(--text);
   background: transparent;
   outline: none;
+}
+.inputRow:has(.input:focus) {
+  border-color: var(--focus-border);
 }
 
 .input::placeholder {
@@ -67,7 +73,7 @@
   align-items: center;
   gap: var(--space-3);
   width: 100%;
-  min-height: 38px;
+  min-height: 42px;
   padding: 0 var(--space-3);
   border: none;
   border-radius: var(--radius-md);
@@ -84,8 +90,8 @@
   flex: none;
   align-items: center;
   justify-content: center;
-  width: 22px;
-  height: 22px;
+  width: 26px;
+  height: 26px;
   font-size: 18px;
   color: var(--muted-62);
 }
@@ -123,7 +129,9 @@
 .footer {
   display: flex;
   gap: var(--space-6);
-  padding: var(--space-3) var(--space-6);
+  padding: 0 16px;
+  min-height: 40px;
+  align-items: center;
   border-top: 1px solid var(--divider);
   font-size: 12px;
   color: var(--muted-45);
@@ -152,5 +160,19 @@
   .backdrop,
   .panel {
     animation: none;
+  }
+}
+.escape {
+  background: none;
+  border: 0;
+  padding: 4px;
+  color: var(--muted-55);
+}
+.prefixes {
+  margin-left: auto;
+}
+@media (max-width: 600px) {
+  .footer .prefixes {
+    display: none;
   }
 }

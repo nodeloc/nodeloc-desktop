@@ -1,0 +1,130 @@
+.page {
+  flex: 1;
+  min-width: 0;
+  overflow: auto;
+  color: var(--text);
+  background: var(--bg);
+  container-type: inline-size;
+}
+.inner {
+  width: min(1060px, 100%);
+  padding: 24px;
+  margin: 0 auto;
+}
+.page header,
+.toolbar,
+.tabs,
+.actions,
+.node,
+.groupHeading,
+.create {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+}
+.page header,
+.toolbar,
+.groupHeading {
+  justify-content: space-between;
+  flex-wrap: wrap;
+}
+.page h1 {
+  margin: 0;
+  font-size: 26px;
+}
+.page h2 {
+  margin: 0;
+  font-size: 17px;
+}
+.page p,
+.page small {
+  color: var(--muted-62);
+}
+.page a {
+  color: var(--link);
+  text-decoration: none;
+}
+.toolbar {
+  margin: 18px 0;
+}
+.tabs {
+  flex-wrap: wrap;
+}
+.page button,
+.page select,
+.page input {
+  font: inherit;
+  color: var(--text);
+}
+.tabs button,
+.actions button,
+.groupHeading select,
+.toolbar input {
+  padding: 5px 8px;
+  border: 1px solid var(--divider);
+  border-radius: 7px;
+  background: var(--card, var(--bg));
+}
+.tabs [aria-pressed='true'] {
+  color: var(--link);
+  background: var(--selected);
+}
+.create {
+  border: 0;
+  border-radius: 24px;
+  padding: 7px 13px;
+  color: var(--on-accent) !important;
+  background: var(--accent);
+}
+.columns {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(150px, 25%);
+  gap: 18px;
+}
+.group,
+.aside {
+  padding: 14px;
+  border: 1px solid var(--divider);
+  border-radius: 12px;
+  margin-bottom: 14px;
+  background: var(--card, var(--bg));
+}
+.groupHeading {
+  margin-bottom: 10px;
+}
+.node {
+  padding: 9px 0;
+  border-top: 1px solid var(--divider);
+  flex-wrap: wrap;
+}
+.identity {
+  flex: 1;
+  min-width: 100px;
+}
+.identity strong {
+  color: var(--text);
+}
+.identity small {
+  display: block;
+  font-size: 12px;
+}
+.actions {
+  gap: 4px;
+  font-size: 12px;
+}
+.aside {
+  align-self: start;
+}
+.aside a {
+  display: flex;
+  justify-content: space-between;
+  padding: 8px 0;
+}
+@container (max-width:650px) {
+  .columns {
+    grid-template-columns: 1fr;
+  }
+  .inner {
+    padding: 14px;
+  }
+}

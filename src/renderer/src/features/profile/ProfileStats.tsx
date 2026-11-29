@@ -2,20 +2,19 @@ import { useTranslation } from 'react-i18next'
 import { SkeletonGroup, SkeletonLine } from '../../components/Skeleton'
 import { formatCount } from '../../lib/format'
 import styles from './ProfileStats.module.css'
-import { useProfileSummary } from './use-profile'
+import { useProfile } from './use-profile'
 
 const STATS = [
   ['topic_count', 'profile.stats.topics'],
   ['post_count', 'profile.stats.replies'],
-  ['likes_received', 'profile.stats.likesReceived'],
-  ['likes_given', 'profile.stats.likesGiven'],
+  ['votes_received', 'profile.stats.likesReceived'],
   ['days_visited', 'profile.stats.daysVisited']
 ] as const
 
 /** Supporting numbers: when the summary is unavailable the strip is simply left out. */
 export function ProfileStats({ username }: { username: string }): React.JSX.Element | null {
   const { t, i18n } = useTranslation()
-  const summary = useProfileSummary(username)
+  const summary = useProfile(username)
 
   if (summary.isPending) {
     return (
@@ -27,24 +26,17 @@ export function ProfileStats({ username }: { username: string }): React.JSX.Elem
     )
   }
 
-  const stats = summary.data?.user_summary
-  if (!stats || stats.can_see_summary_stats === false) return null
+  const stats = summary.data?.stats
+  if (!stats) return null
 
   return (
     <dl className={styles.strip}>
-      {STATS.map(([key, label]) => (
+      {STATS.map(([key, label]) => stats[key] == null ? null : (
         <div key={key} className={styles.stat}>
           <dt>{t(label)}</dt>
           <dd title={stats[key].toLocaleString(i18n.language)}>{formatCount(stats[key], i18n.language)}</dd>
         </div>
       ))}
-      <div className={styles.stat}>
-        <dt>{t('profile.stats.readTime')}</dt>
-        <dd>
-          {formatCount(Math.round(stats.time_read / 3600), i18n.language)}
-          <span className={styles.unit}>{t('profile.stats.hours')}</span>
-        </dd>
-      </div>
     </dl>
   )
 }

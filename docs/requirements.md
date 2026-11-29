@@ -1,5 +1,13 @@
 # NodeLoc Desktop — 需求分析
 
+## 当前后端接入（2026-11-29）
+
+桌面端接入 NodeLoc 自研后端 `https://www.nodeloc.com/api/v1`。系统浏览器完成登录后，主进程以 PKCE 将一次性授权码换为 Bearer 会话。普通读写使用 JSON，上传使用 multipart，通知与聊天事件来自 SSE。节点通过 slug 寻址，列表按接口返回的游标、偏移量或页码继续读取。应用目录与小程序沿用后端的 `/apps/` 地址。桌面端原生处理节点设置、审核、成员、邀请、日志和统计。用户标识、受限用户、标签外观、频道订阅及机器人从相应栏目打开 `/n/{slug}/manage` 的对应面板，共享当前账号会话。旧版用户首次启动需重新登录。
+
+接口以[后端原生客户端规范](https://github.com/nodeloc/nodeloc/blob/92ac8d0cbc5b2ead7e242205c515ca99fa402cd8/docs/specs/mobile-api.md)及对应 Go handler 为准。下文保留 2026 年 9 月的产品需求和 Discourse 迁移基线，其中的旧 URL、User API Key、OTP、MessageBus 及插件专用协议仅供历史对照。
+
+## 2026 年 9 月需求基线
+
 > 版本 v0.3 · 2026-09-13
 > 依据：
 > - iOS 源码 `D:\nodeloc_ios\nodeloc\`（SwiftUI，行为基线）与 `D:\nodeloc_ios\android-design\`（由 iOS 提炼的移植规格）
@@ -47,7 +55,7 @@ NodeLoc（nodeloc.com）是基于 **Discourse + 约 30 个自研插件** 的中�
 
 ### 1.4 非目标（v1 不做）
 
-- 版主/管理员后台（审核队列、封禁、站点设置、节点管理工具）——跳转网页。
+- 将全部管理后台工具重写为桌面组件。全站及节点审核队列使用桌面界面，审核所需的其他后台页面在主窗口内打开。
 - 涉及真实货币的流程：能量购买、广告购买/结算、Solana 钱包、支付网关——跳转系统浏览器。
 - 广告位（discourse-promotion 推广广告、discourse-sidead 侧栏图片广告）——暂不加入。
 - Pro 会员（iOS 为纯 mock，后端无对应能力）。
@@ -154,11 +162,11 @@ NodeLoc（nodeloc.com）是基于 **Discourse + 约 30 个自研插件** 的中�
 | NodeLoc 概念 | Discord 对应 | Reddit 对应 | 桌面端呈现 |
 |------|------|------|------|
 | 一级分区（互联网服务、科技与创作…） | 服务器文件夹 | — | 节点栏中的分组 |
-| **节点**（子分类） | **服务器** | **Subreddit** | 左侧节点栏图标（已加入的节点）；进入后是 Reddit 式话题列表 |
+| **节点**（子分类） | **服务器** | **Subreddit** | 左侧节点栏显示常去节点，点击进入对应的话题列表 |
 | 节点内视图（最新/新/热门/精华/Top） | 频道 | 排序 Tab | 节点侧栏里的"视图"列表 |
 | 节点聊天频道（**目前没有，后续上线**） | 文字频道 | — | v1 节点侧栏只放"视图"；布局与数据模型预留"聊天"分组。后端可用 Discourse 核心的分类频道（`chatable_type = Category`，每分类一个，staff 创建），上线后直接接入 |
 | 话题 + 嵌套回复 | — | Post + 评论树 | 阅读器面板 |
-| 赞踩（表情回应） | 表情回应 | Upvote / Downvote | 左侧竖排投票条（▲ 分数 ▼），长按/右键选具体表情 |
+| 赞踩（表情回应） | 表情回应 | Upvote / Downvote | 卡片左侧竖排、帖子和评论横排，箭头之间显示净票数 |
 | Boosts | 表情回应 | — | 帖子底部小气泡 |
 | 聊天私聊 / 私信 | DM | 私信 | "私信"入口（节点栏顶部） |
 | 通知 | 收件箱 | 通知 | 收件箱弹出面板 + 系统通知 |
@@ -183,7 +191,7 @@ NodeLoc（nodeloc.com）是基于 **Discourse + 约 30 个自研插件** 的中�
  ① 节点栏(72px)  ② 上下文侧栏(240px)   ③ 主内容区（自适应）              ④ 详情面板(320px)
 ```
 
-- **① 节点栏**：首页、私信/聊天、收件箱（红点）；已加入节点图标（未读白点、@提及红色角标、可拖拽排序、可分组）；➕ 创建/加入节点；🧭 浏览全部节点；应用目录。
+- **① 节点栏**的首页图标下方展示当前账号的常去节点，默认采用服务端顺序。下方提供创建节点、浏览全部节点和聊天入口。
 - **② 上下文侧栏**：随①的选择变化——首页显示信息流视图、自定义 Feed、最近访问；节点显示节点头图、视图、（预留）聊天频道；私信显示会话列表。底部固定用户条（头像、能量余额、签到、设置）。
 - **③ 主内容区**：话题列表 / 阅读器 / 聊天会话 / 搜索结果 / 资料页。
 - **④ 详情面板**：可收起。窗口宽度 < 1100px 时自动收起，< 800px 时侧栏折叠为抽屉。
@@ -191,7 +199,7 @@ NodeLoc（nodeloc.com）是基于 **Discourse + 约 30 个自研插件** 的中�
 ### 3.3 导航与多窗口
 
 - 应用内路由（memory router），支持 **后退/前进**（鼠标侧键、`Alt+←/→`）。
-- 所有 nodeloc.com 链接统一经过 LinkRouter：`/t/` → 阅读器（带楼层），`/u/` → 资料，`/n/{slug}`、`/c/` → 节点，`/f/{user}/{slug}` → 自定义 Feed，`/u/{u}/messages/group/{g}` → 私信，`/chat/c/-/{id}/{msg}` → 聊天；其余站内链接 → 内置浏览器；外链 → 系统浏览器（可在设置中切换）。
+- 站内链接在当前窗口打开。主题、楼层、用户、节点、信息流和聊天优先进入桌面原生页面。`/permissions` 等其余页面在当前内容区显示网站原页，并接入应用的前进和后退。站内图片可直接预览，文件可保存，站外链接交给系统浏览器。
   - 注意：`/n/{slug}` 是节点页（discourse-community），`/n/{slug}/{topicId}` 是嵌套回复（核心），解析时按段数区分。
 - **弹出窗口**：阅读器、聊天会话、撰写器可"在新窗口打开"。
 - **快速切换器** `Ctrl+K`：模糊搜索节点、聊天频道、私信对象、最近帖子。
@@ -222,7 +230,7 @@ NodeLoc（nodeloc.com）是基于 **Discourse + 约 30 个自研插件** 的中�
 
 | 编号 | 需求 | 优先级 |
 |------|------|:---:|
-| NAV-01 | 节点栏：首页 / 私信 / 收件箱 / 已加入节点（`/node/joined`）/ 浏览 / 创建；游客显示推荐节点 | P0 |
+| NAV-01 | 首页图标下方使用 `GET /api/v1/me/nodes` 的 `frequent` 列表，最多展示 8 个节点。游客和暂无访问记录的账号隐藏该组。 | P0 |
 | NAV-02 | 节点未读指示：`/u/:username/topic-tracking-state.json` 初始化 + MessageBus `/new`、`/unread`、`/unread/:uid` 增量，按 `category_id` 聚合 | P1 |
 | NAV-03 | 节点栏拖拽排序、分组折叠（本地持久化） | P2 |
 | NAV-04 | 上下文侧栏：最近访问节点（`/node/recently-visited`）、自定义 Feed | P0 |
@@ -257,7 +265,7 @@ NodeLoc（nodeloc.com）是基于 **Discourse + 约 30 个自研插件** 的中�
 
 | 编号 | 需求 | 优先级 |
 |------|------|:---:|
-| READ-01 | 布局：主楼（作者行/标题/标签/精华标识/红包横幅/正文/抽奖卡/操作栏）→ 回复树 → 底部回复框；支持"中栏替换"或"分栏并排" | P0 |
+| READ-01 | 主楼（作者行、标题、标签、精华标识、红包横幅、正文、抽奖卡、操作栏）、回复树和底部回复框支持中栏或分栏阅读。主题右上角可在默认居中宽度（上限 760px）和全宽之间切换，本机记住选择。 | P0 |
 | READ-02 | 嵌套回复树（`/n/{slug}/{topicId}.json`，slug 可用占位符），虚拟化 DFS 平铺；视觉缩进上限 8 级，超出显示"继续此对话 →"（调 `children` 接口并带 `depth`） | P0 |
 | READ-03 | 折叠：点击导轨或作者名折叠整棵子树 | P0 |
 | READ-04 | **低分折叠**：`vote_score ≤ vote_collapse_score_threshold`（-5）的帖子默认折叠为"已折叠（得分 N）"，点击展开；展开状态仅保存在内存。（web 端仅截断正文且仅作用于主楼，桌面端扩展到回复） | P0 |
@@ -278,17 +286,17 @@ NodeLoc（nodeloc.com）是基于 **Discourse + 约 30 个自研插件** 的中�
 | READ-20 | 游客点击写操作 → 登录；私信话题复用阅读器（平铺 `/t/{id}.json`） | P0 |
 | READ-21 | discourse-community 帖子状态：置顶楼层（`pinned_post_ids`）、锁定楼层（`locked_post_ids`）、折叠楼层（`collapsed_post_numbers`） | P1 |
 
-### 4.5 赞踩（VOTE）— 已确认使用表情回应
+### 4.5 赞踩（VOTE）
 
 | 编号 | 需求 | 优先级 |
 |------|------|:---:|
-| VOTE-01 | 投票接口统一使用 `PUT /vote/posts/{postId}`，参数 `direction=up\|down\|none`（目标状态，幂等）+ 可选 `reaction`。**不直接调用 reactions 的 toggle 接口**（会绕过踩的权限与每日上限） | P0 |
-| VOTE-02 | 点 ▲ 时不带 `reaction` 默认 `heart`（即核心 like）；点 ▼ 时默认 `site.vote_downvote_reactions[0]`（`-1`）；再点已选中的方向发送 `none` | P0 |
-| VOTE-03 | 表情选择：长按/右键 ▲ 或 ▼ 弹出对应方向的表情列表（`site.vote_upvote_reactions` / `vote_downvote_reactions`），所选表情必须属于该方向，否则 400 | P0 |
-| VOTE-04 | 显示：分数 `vote_score`；`vote_count == 0` 时显示"投票"；当前方向 `vote_direction`；`can_vote_up/can_vote_down` 为 false 时禁用对应按钮（自己的帖子、归档话题、踩权限不足）；**帖子没有 vote 字段 = 不可投票**（私信、未启用的分类），隐藏投票条 | P0 |
-| VOTE-05 | 乐观更新：立即改分数和方向，以 PUT 返回的完整帖子 JSON 为准校正；失败回滚并 Toast（403 无权限、429 踩已达每日上限 50 次、422 未记录） | P0 |
-| VOTE-06 | 一人一帖只能持有一个表情：切换方向即替换；**踩会移除自己的 like**；`like_count` = 赞数 | P0 |
-| VOTE-07 | 表情明细：按表情分组显示回应用户（`/discourse-reactions/posts/{id}/reactions-users`） | P1 |
+| VOTE-01 | 桌面端调用 `PUT /api/v1/posts/{postId}/vote`，`value` 取 `1`、`-1` 或 `0`，由服务端校验权限。 | P0 |
+| VOTE-02 | 点击箭头投赞成或反对票，再点已选方向撤票。 | P0 |
+| VOTE-03 | 竖排与横排均为「上箭头、净票数、下箭头」。悬停提供按钮名称，键盘可聚焦和投票。 | P0 |
+| VOTE-04 | 净票数等于赞成数减反对数，零票显示 `0`，当前方向高亮。根据本人帖子、投票权限及服务端可用状态禁用相应按钮。 | P0 |
+| VOTE-05 | 点击后立即更新分数和方向，收到服务端的 `upvotes`、`downvotes` 和 `viewer_vote` 后校正。请求失败时恢复原值并提示原因。 | P0 |
+| VOTE-06 | 同一账号对同一帖子只能持有一票。由赞改踩时净票数减少 2，由踩改赞时增加 2。 | P0 |
+| VOTE-07 | 投票控件只展示两个箭头和净票数。箭头悬停提示使用文字。 | P0 |
 | VOTE-08 | 实时：`/topic/{id}/reactions` 事件不含分数，收到后重拉该帖 | P1 |
 | VOTE-09 | 个人资料"收到/给出的回应"列表 | P2 |
 
@@ -328,7 +336,7 @@ NodeLoc（nodeloc.com）是基于 **Discourse + 约 30 个自研插件** 的中�
 | COMP-06 | 草稿：自动保存（防抖 ≥5 秒，节省限流额度）`POST /drafts.json`；key 为 `new_topic` / `topic_{id}` / `new_private_message`；409 时提示"草稿已在其他设备修改"；本地兜底 | P1 |
 | COMP-07 | @用户、`:emoji:`、`#节点/标签` 自动补全（`/u/search/users.json`、`/emojis.json`、`/hashtags/search.json`，`order[]` 必传） | P1 |
 | COMP-08 | 标签选择（受权限与 `minimum_required_tags` 约束） | P1 |
-| COMP-09 | 投票创建器（类型、结果可见性、截止时间、选项 ≤ `poll_maximum_options`、min/max） | P1 |
+| COMP-09 | 发帖选择「投票」后，在正文下填写选项、单选或多选及截止时间，随帖子一次发布。回复编辑器仍可插入 Markdown 投票。 | P1 |
 | COMP-10 | **抽奖创建器**：先调 `/lottery/validate` 与 `/lottery/limits`（最小参与人数上限、违禁奖品词），发帖成功后 `POST /lottery`（JSON body）；失败可重试，防重复发帖 | P1 |
 | COMP-11 | **红包创建器**：总能量 ≥ 个数、≥ 最低能量（10）、个数 1–100、人均 ≥10、余额充足；**必须在发帖后、话题出现回复前创建**，否则失败 | P1 |
 | COMP-12 | 阅读权限：发帖时可选"需要信任等级 N 才能阅读"（`read_permission_trust_level`） | P1 |
@@ -418,7 +426,7 @@ NodeLoc（nodeloc.com）是基于 **Discourse + 约 30 个自研插件** 的中�
 | APPS-02 | 运行 webview 小程序：`/apps/installs/{id}/webview` **必须作为顶层页面加载**（CSP `frame-ancestors 'self'`），使用与论坛共享 Cookie 的分区（需先经 AUTH-07 OTP 建立会话）；独立窗口、不注入 preload、禁用 Node、限制导航与弹窗。前提：站点开启 `discourse_apps_webview_enabled`（默认关闭，§9.3） | P1 |
 | APPS-03 | 权限说明文案：`kv`、`kv.shared`、`ui`、`points`、`realtime`、`schedule`、`post.read`、`notify`、`http` 等 | P1 |
 | APPS-04 | 安装应用到个人/节点 | P2 |
-| WEB-01 | 站内非原生页面（`/top`、安全密钥、节点管理、支付等）用内置浏览器打开，登录态通过 OTP 建立 | P0 |
+| WEB-01 | 站内非原生页面在当前窗口的内容区打开，复用当前账号的网页会话，切换账号时释放旧页面 | P0 |
 | WEB-02 | 内置浏览器：地址栏只读、前进/后退/刷新、在系统浏览器打开、复制链接、缩放 | P0 |
 
 ### 4.15 桌面平台能力（DESKTOP）
@@ -452,7 +460,7 @@ NodeLoc（nodeloc.com）是基于 **Discourse + 约 30 个自研插件** 的中�
 | 兼容 | Windows 10/11 x64；macOS 由 iOS 版覆盖；Linux 暂不发布 |
 | 签名与分发 | 暂无代码签名证书，首发发布未签名的 NSIS 安装包——SmartScreen 会提示"未知发布者"，下载页需附"更多信息 → 仍要运行"说明。可选：上架 Microsoft Store（Store 负责签名与更新）；或后续接入 Azure Trusted Signing / OV/EV 证书（构建配置预留签名步骤，不影响代码） |
 | 国际化 | 简体中文为主、英文为辅；所有文案走 i18n，不硬编码（iOS 版中英混杂是反例） |
-| 无障碍 | 全键盘可达；`:focus-visible` 焦点环；尊重系统"减少动态效果"（加载动画静止、头衔特效静止）；图片 alt |
+| 无障碍 | 键盘导航提供清晰的焦点提示。组合输入框聚焦时只高亮外框，保留错误状态。尊重系统的减少动效设置，为图片提供 alt。 |
 | 视觉 | **以 iOS `Theme.swift` 为准**：浅/深双套，品牌绿 `#009966` / `#26D99B`、橙 `#FF9933`；六边形品牌加载动画三种变体；桌面补充 hover、右键菜单、tooltip 状态 |
 | 可观测 | 本地日志（主进程/渲染进程分文件，自动轮转）；开发版打印请求诊断（状态码/URL/cf-ray/限流余量/响应体前 200 字节）；可选崩溃上报（待确认） |
 

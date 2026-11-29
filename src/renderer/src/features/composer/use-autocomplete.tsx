@@ -8,7 +8,7 @@ import { Avatar } from '../../components/Avatar'
 import { emojiUrl, useEmojiIndex } from '../content/use-emoji'
 import type { Trigger } from './autocomplete'
 import type { Suggestion } from './SuggestionList'
-import type { HashtagSearchResponse, UserSearchResponse } from './types'
+import { mentionCandidates } from './candidates'
 import { useDebouncedValue } from './use-debounced-value'
 
 export interface AutocompleteOption extends Suggestion {
@@ -55,11 +55,7 @@ export function useAutocompleteOptions(trigger: Trigger | null, topicId?: number
 
   const users = useQuery({
     queryKey: ['composer', 'mention', term, topicId ?? null],
-    queryFn: () =>
-      apiRequest<UserSearchResponse>({
-        path: '/u/search/users.json',
-        query: { term, topic_id: topicId, include_mentionable_groups: 'true', limit: LIMIT }
-      }),
+    queryFn: () => mentionCandidates(term),
     enabled: kind === 'mention' && term.length > 0,
     placeholderData: keepPreviousData,
     staleTime: 60_000
@@ -67,8 +63,14 @@ export function useAutocompleteOptions(trigger: Trigger | null, topicId?: number
 
   const hashtags = useQuery({
     queryKey: ['composer', 'hashtag', term],
-    // `order[]` is required; without it the endpoint answers 400.
-    queryFn: () => apiRequest<HashtagSearchResponse>({ path: '/hashtags/search.json', query: { term, 'order[]': ['category', 'tag'] } }),
+    queryFn: async () => {
+      const [{ tags }, { nodes }] = await Promise.all([
+        apiRequest<{ tags: Array<{ name: string }> }>({ path: '/api/v1/tags', query: { q: term, limit: LIMIT } }),
+        apiRequest<{ nodes: Array<{ name: string; slug: string }> }>({ path: '/api/v1/nodes', query: { q: term, limit: LIMIT } })
+      ])
+      return { results: [...tags.map(tag => ({ text: tag.name, ref: tag.name, type: 'tag' })),
+        ...nodes.map(node => ({ text: node.name, ref: node.slug, type: 'category' }))] }
+    },
     enabled: kind === 'hashtag',
     placeholderData: keepPreviousData,
     staleTime: 60_000

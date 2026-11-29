@@ -3,7 +3,7 @@ import { Avatar } from '../../components/Avatar'
 import { cx } from '../../lib/cx'
 import { useCurrentUser } from '../account/use-session'
 import styles from './ChannelAvatar.module.css'
-import { directMessageUsers, isDirectMessage } from './chat-text'
+import { directMessageUsers, isDirectMessage, priorityUnread } from './chat-text'
 import type { ChatChannel, ChatChannelTracking } from './types'
 
 /** A DM shows the other person; a channel shows a hash tile in its category colour. */
@@ -25,11 +25,13 @@ export function hasBadge(tracking: ChatChannelTracking, muted?: boolean): boolea
   return tracking.mention_count > 0 || (!muted && tracking.unread_count > 0)
 }
 
-/** Mentions in red; plain unread counts are quiet, and hidden for muted channels. */
-export function UnreadBadge({ tracking, muted }: { tracking: ChatChannelTracking; muted?: boolean }): React.JSX.Element | null {
-  if (tracking.mention_count > 0) return <span className={cx(styles.badge, styles.mention)}>{cap(tracking.mention_count)}</span>
-  if (muted || tracking.unread_count <= 0) return null
-  return <span className={cx(styles.badge, styles.unread)}>{cap(tracking.unread_count)}</span>
+export function UnreadBadge({ channel }: { channel: ChatChannel }): React.JSX.Element | null {
+  return <ActivityBadge priority={priorityUnread(channel)} unread={hasBadge(channel.tracking, channel.current_user_membership?.muted)} />
+}
+
+export function ActivityBadge({ priority, unread = false }: { priority: number; unread?: boolean }) {
+  if (priority > 0) return <span className={cx(styles.badge, styles.mention)}>{cap(priority)}</span>
+  return unread ? <span className={styles.unread} /> : null
 }
 
 const cap = (count: number): string => (count > 99 ? '99+' : String(count))

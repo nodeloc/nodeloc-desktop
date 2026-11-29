@@ -1,213 +1,229 @@
-import type { FormField } from '@shared/api'
-import { useCallback, useEffect, useRef, useState } from 'react'
-import { apiRequest, isApiErrorKind } from '../../api/client'
+import { useCallback, useEffect, useMemo, useState } from 'react'
+import { ApiException, apiRequest } from '../../api/client'
 import type { DraftSaveResponse, DraftShowResponse } from './types'
 
-/** Draft keys as core defines them (`Draft::NEW_TOPIC`, `NEW_PRIVATE_MESSAGE`, `Topic#draft_key`). */
+/** The desktop composer keeps a single draft for each new-topic or message window. */
 export const NEW_TOPIC_DRAFT_KEY = 'new_topic'
 export const NEW_MESSAGE_DRAFT_KEY = 'new_private_message'
 
-/** Replies and edits share this key on the web; the composer saves only replies under it. */
 export function topicDraftKey(topicId: number): string {
-  return `topic_${topicId}`
+  return `topic:${topicId}`
 }
 
-/** Autosave no more often than this: every save counts against the API key's rate limit. */
 const SAVE_DELAY_MS = 5_000
-
 export type DraftSyncStatus = 'idle' | 'saving' | 'saved' | 'local' | 'conflict'
-
 export type DraftData = Record<string, unknown>
 
 export interface ServerDraft {
   status: DraftSyncStatus
-  /** Stop saving (the post is being sent). */
-  cancel: () => void
-  /** Saving again after a failed send. */
+  paused: boolean
+  /** Stop autosave and wait for every outstanding write before posting. Only one sender can acquire the pause. */
+  cancel: () => Promise<boolean>
   resume: () => void
-  /** Delete the server copy. */
   discard: () => Promise<void>
-  /** After a 409: overwrite the other device's draft. */
   keepMine: () => void
-  /** After a 409: replace the local text with the other device's draft. */
   loadTheirs: () => Promise<void>
 }
 
 interface UseServerDraftOptions {
   draftKey: string
-  /** The `data` object for the current content, or null when there's nothing worth keeping. */
+  expectedUsername?: string
   data: DraftData | null
-  /** Applies a server draft to the local one; return false when it doesn't belong here. */
   restore: (data: DraftData) => boolean
-  /** Server drafts are restored only into an empty composer. */
   isLocalEmpty: () => boolean
 }
 
-/** Last known sequence per key, shared by every composer in the window. */
-const sequences = new Map<string, number>()
+interface Snapshot {
+  content: string | null
+  revision: number
+}
 
-export function parseDraftData(raw: string | null | undefined): DraftData | null {
-  if (!raw) return null
-  try {
-    const value: unknown = JSON.parse(raw)
-    return value && typeof value === 'object' && !Array.isArray(value) ? (value as DraftData) : null
-  } catch {
-    return null
+interface DraftQueue {
+  tail: Promise<void>
+  remote?: Snapshot
+}
+
+const pending = new Map<string, DraftQueue>()
+
+/** A later composer can open the same draft before the previous composer's closing save finishes. */
+function queueDraft(key: string, work: (queue: DraftQueue) => Promise<void>): Promise<void> {
+  const queue = pending.get(key) ?? { tail: Promise.resolve() }
+  pending.set(key, queue)
+  const operation = queue.tail.then(() => work(queue))
+  const release = () => {
+    if (queue.tail === tail) pending.delete(key)
   }
+  const tail = operation.then(release, release)
+  queue.tail = tail
+  return operation
+}
+
+function draftQueueKey(key: string, username?: string): string {
+  return JSON.stringify([username, key])
+}
+
+export function deleteServerDraft(key: string, shouldDelete = () => true, expectedUsername?: string): Promise<void> {
+  return queueDraft(draftQueueKey(key, expectedUsername), async (queue) => {
+    if (!shouldDelete()) return
+    await apiRequest({ method: 'DELETE', path: `/api/v1/drafts/${encodeURIComponent(key)}`, expectedUsername, priority: 'background' })
+    queue.remote = { content: null, revision: 0 }
+  })
+}
+
+export async function waitForDraftWrites(): Promise<void> {
+  await Promise.all([...pending.values()].map(queue => queue.tail))
 }
 
 export function draftString(value: unknown): string {
   return typeof value === 'string' ? value : ''
 }
 
-/**
- * Server drafts (COMP-06) alongside the local ones: loaded when a composer
- * opens (restored only into an empty composer), saved at most every five
- * seconds while typing and once more on close. Failures quietly fall back
- * to the local draft; a sequence conflict (409) asks the user.
- */
-export function useServerDraft({ draftKey, data, restore, isLocalEmpty }: UseServerDraftOptions): ServerDraft {
+export function useServerDraft({ draftKey, expectedUsername, data, restore, isLocalEmpty }: UseServerDraftOptions): ServerDraft {
   const [status, setStatus] = useState<DraftSyncStatus>('idle')
+  const [paused, setPaused] = useState(false)
   const serialized = data ? JSON.stringify(data) : null
-  const latest = useRef({ serialized, restore, isLocalEmpty })
-  /** What the server holds; undefined until loaded, so nothing overwrites a draft not yet seen. */
-  const saved = useRef<string | null | undefined>(undefined)
-  const paused = useRef(false)
-  const conflicted = useRef(false)
-  /** Bumped per key, so a late save for a previous key doesn't touch the current state. */
-  const generation = useRef(0)
-  const timer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined)
-
+  const queueKey = draftQueueKey(draftKey, expectedUsername)
+  // A closing composer's queued operations keep their own key, callbacks and content.
+  const session = useMemo(() => ({
+    active: false,
+    paused: false,
+    conflicted: false,
+    ignoreEmpty: false,
+    remote: undefined as Snapshot | undefined,
+    content: null as string | null,
+    timer: undefined as ReturnType<typeof setTimeout> | undefined,
+    restore,
+    isLocalEmpty
+  }), [queueKey])
+  const path = `/api/v1/drafts/${encodeURIComponent(draftKey)}`
   useEffect(() => {
-    latest.current = { serialized, restore, isLocalEmpty }
+    session.content = serialized
+    session.restore = restore
+    session.isLocalEmpty = isLocalEmpty
   })
 
-  const path = `/drafts/${encodeURIComponent(draftKey)}.json`
+  const save = useCallback((force = false) => queueDraft(queueKey, async (queue) => {
+    const remote = queue.remote ?? session.remote
+    const content = session.content
+    if (session.paused || !remote) return
+    // A conflict requires an explicit overwrite. Ignore repeat clicks after it is resolved.
+    if (session.conflicted !== force) return
+    if (content === null && session.ignoreEmpty) return
+    if (!force && content === remote.content) {
+      session.remote = remote
+      return
+    }
+    if (session.active) setStatus('saving')
+    try {
+      let revision = 0
+      if (content === null) {
+        await apiRequest({ method: 'DELETE', path, expectedUsername, priority: 'background' })
+      } else {
+        const reply = await apiRequest<DraftSaveResponse>({
+          method: 'PUT', path, expectedUsername, json: { data: JSON.parse(content), revision: remote.revision, force, device: 'pc' }, priority: 'background'
+        })
+        revision = reply.revision
+      }
+      session.ignoreEmpty = false
+      session.remote = queue.remote = { content, revision }
+      session.conflicted = false
+      if (session.active) setStatus(content === null ? 'idle' : 'saved')
+    } catch (error) {
+      session.conflicted = error instanceof ApiException && error.error.errorType === 'draft_conflict'
+      if (session.active) setStatus(session.conflicted ? 'conflict' : 'local')
+    }
+  }), [queueKey, expectedUsername, path, session])
 
-  const save = useCallback(
-    async (force = false): Promise<void> => {
-      const content = latest.current.serialized
-      const current = generation.current
-      if (saved.current === undefined || content === saved.current) return
-      setStatus('saving')
+  const schedule = useCallback(() => {
+    clearTimeout(session.timer)
+    if (!session.paused && !session.conflicted && session.remote) {
+      session.timer = setTimeout(() => void save(), SAVE_DELAY_MS)
+    }
+  }, [session, save])
+
+  useEffect(() => {
+    let closed = false
+    session.active = true
+    setPaused(false)
+    setStatus('idle')
+    void queueDraft(queueKey, async (queue) => {
+      if (closed) return
       try {
-        if (content === null) {
-          await apiRequest({ method: 'DELETE', path, query: { sequence: sequences.get(draftKey) ?? 0 }, priority: 'background' })
-        } else {
-          const form: FormField[] = [
-            ['draft_key', draftKey],
-            ['data', content],
-            ['sequence', sequences.get(draftKey) ?? 0]
-          ]
-          if (force) form.push(['force_save', 'true'])
-          const reply = await apiRequest<DraftSaveResponse>({ method: 'POST', path: '/drafts.json', form, priority: 'background' })
-          if (typeof reply.draft_sequence === 'number') sequences.set(draftKey, reply.draft_sequence)
+        const { draft } = await apiRequest<DraftShowResponse>({ path, expectedUsername, query: { optional: 1 }, priority: 'foreground' })
+        const remote = { content: draft ? JSON.stringify(draft.data) : null, revision: draft?.revision ?? 0 }
+        session.remote = queue.remote = remote
+        if (closed || session.paused) return
+        if (draft && session.isLocalEmpty()) {
+          if (session.restore(draft.data)) setStatus('saved')
+          else session.ignoreEmpty = true // Another reply target's draft.
         }
-        if (current !== generation.current) return
-        saved.current = content
-        conflicted.current = false
-        setStatus(content === null ? 'idle' : 'saved')
-      } catch (error) {
-        if (current !== generation.current) return
-        if (isApiErrorKind(error, 'conflict')) {
-          conflicted.current = true
-          setStatus('conflict')
-        } else {
+        if (session.content !== session.remote.content) schedule()
+      } catch {
+        if (!closed) {
+          session.remote = { content: null, revision: 0 }
           setStatus('local')
         }
       }
-    },
-    [draftKey, path]
-  )
-
-  const schedule = useCallback(() => {
-    clearTimeout(timer.current)
-    if (paused.current || conflicted.current || saved.current === undefined) return
-    timer.current = setTimeout(() => void save(), SAVE_DELAY_MS)
-  }, [save])
-
-  // Load once per key.
-  useEffect(() => {
-    let cancelled = false
-    generation.current++
-    saved.current = undefined
-    paused.current = false
-    conflicted.current = false
-    apiRequest<DraftShowResponse>({ path, priority: 'foreground' }).then(
-      (reply) => {
-        if (cancelled) return
-        sequences.set(draftKey, reply.draft_sequence ?? 0)
-        saved.current = reply.draft ?? null
-        const parsed = parseDraftData(reply.draft)
-        if (parsed && latest.current.isLocalEmpty() && latest.current.restore(parsed)) setStatus('saved')
-        if (latest.current.serialized !== saved.current) schedule()
-      },
-      () => {
-        if (cancelled) return
-        // Offline or refused: keep the local draft only; saving retries on the next change.
-        saved.current = null
-        setStatus('local')
-      }
-    )
+    })
     return () => {
-      cancelled = true
+      closed = true
+      session.active = false
+      clearTimeout(session.timer)
+      if (session.remote && !session.paused && !session.conflicted) void save()
     }
-  }, [draftKey, path, schedule])
+  }, [queueKey, expectedUsername, path, session, schedule, save])
 
   useEffect(() => {
-    if (serialized !== saved.current) schedule()
-  }, [serialized, schedule])
+    // A previous save may still be committing a different value even if the user has reverted to the confirmed text.
+    if (session.remote) schedule()
+  }, [serialized, session, schedule])
 
-  // Save what's pending when the composer closes (or switches key).
-  useEffect(
-    () => () => {
-      clearTimeout(timer.current)
-      if (!paused.current && !conflicted.current && saved.current !== undefined && latest.current.serialized !== saved.current) {
-        void save()
-      }
-    },
-    [save]
-  )
+  const pause = useCallback(() => {
+    session.paused = true
+    setPaused(true)
+    clearTimeout(session.timer)
+  }, [session])
 
-  const cancel = useCallback(() => {
-    paused.current = true
-    clearTimeout(timer.current)
-  }, [])
+  const cancel = useCallback(async () => {
+    if (session.paused) return false
+    pause()
+    await pending.get(queueKey)?.tail
+    return session.active
+  }, [queueKey, session, pause])
 
   const resume = useCallback(() => {
-    paused.current = false
-    schedule()
-  }, [schedule])
-
-  const discard = useCallback(async () => {
-    cancel()
-    if (!saved.current) return
-    try {
-      await apiRequest({ method: 'DELETE', path, priority: 'background' })
-      saved.current = null
-    } catch {
-      // The local draft is gone either way; a stale server copy is only offered into an empty composer.
+    session.paused = false
+    if (session.active) {
+      setPaused(false)
+      schedule()
     }
-  }, [cancel, path])
+  }, [session, schedule])
 
-  const keepMine = useCallback(() => {
-    conflicted.current = false
-    void save(true)
-  }, [save])
+  const discard = useCallback(() => {
+    if (session.paused) return Promise.resolve()
+    pause()
+    // Enqueue immediately so reopening the composer also waits for the deletion.
+    return deleteServerDraft(draftKey, () => !session.ignoreEmpty, expectedUsername).catch(() => {
+      // The local draft remains discarded when the server cannot be reached.
+    })
+  }, [draftKey, expectedUsername, session, pause])
 
-  const loadTheirs = useCallback(async () => {
+  const keepMine = useCallback(() => void save(true), [save])
+
+  const loadTheirs = useCallback(() => queueDraft(queueKey, async (queue) => {
+    if (session.paused || !session.conflicted) return
     try {
-      const reply = await apiRequest<DraftShowResponse>({ path, priority: 'user' })
-      sequences.set(draftKey, reply.draft_sequence ?? 0)
-      saved.current = reply.draft ?? null
-      const parsed = parseDraftData(reply.draft)
-      if (parsed) latest.current.restore(parsed)
-      conflicted.current = false
-      setStatus('saved')
+      await apiRequest({ method: 'POST', path: path + '/conflict', expectedUsername, json: { use: 'current' }, priority: 'user' })
+      const { draft } = await apiRequest<DraftShowResponse>({ path, expectedUsername, query: { optional: 1 }, priority: 'user' })
+      session.remote = queue.remote = { content: draft ? JSON.stringify(draft.data) : null, revision: draft?.revision ?? 0 }
+      session.conflicted = false
+      if (!session.active || session.paused) return
+      if (draft) session.restore(draft.data)
+      setStatus(draft ? 'saved' : 'idle')
     } catch {
-      setStatus('conflict')
+      if (session.active) setStatus('conflict')
     }
-  }, [draftKey, path])
+  }), [queueKey, expectedUsername, path, session])
 
-  return { status, cancel, resume, discard, keepMine, loadTheirs }
+  return { status, paused, cancel, resume, discard, keepMine, loadTheirs }
 }

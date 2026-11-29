@@ -145,3 +145,13 @@
   font-size: 12px;
   color: var(--muted-45);
 }
+
+.directory {
+  padding: 16px 20px;
+  max-width: 1550px;
+  margin: 0 auto;
+}
+
+.groups { margin-left: auto; display: flex; align-items: center; gap: 3px; }
+.groups button { flex: none; border: 0; border-radius: 20px; padding: 4px 9px; background: transparent; color: var(--muted-62); font: inherit; font-size: 12px; }
+.groups button[aria-pressed='true'] { background: var(--selected); color: var(--link); }

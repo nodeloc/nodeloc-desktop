@@ -20,6 +20,13 @@ export function ShortcutHelpDialog(): React.JSX.Element {
   const open = useShortcutsUi((state) => state.helpOpen)
   const setOpen = useShortcutsUi((state) => state.setHelpOpen)
 
+  return <Dialog open={open} onClose={() => setOpen(false)} title={t('shortcuts.help.title')} width={460}>
+    <ShortcutList />
+  </Dialog>
+}
+
+export function ShortcutList(): React.JSX.Element {
+  const { t } = useTranslation()
   const groups: Array<{ title: string; rows: ShortcutRow[] }> = [
     {
       title: t('shortcuts.help.groups.general'),
@@ -27,6 +34,7 @@ export function ShortcutHelpDialog(): React.JSX.Element {
         { keys: [['Ctrl', 'K']], label: t('shortcuts.keys.quickSwitcher') },
         { keys: [['/']], label: t('shortcuts.keys.search') },
         { keys: [['Ctrl', 'Shift', 'F']], label: t('shortcuts.keys.searchSite') },
+        { keys: [['Ctrl', 'Shift', 'L']], label: t('shortcuts.keys.theme') },
         { keys: [['N']], label: t('shortcuts.keys.newTopic') },
         { keys: [['Ctrl', ',']], label: t('shortcuts.keys.settings') },
         { keys: [['?']], label: t('shortcuts.keys.help') }
@@ -35,6 +43,8 @@ export function ShortcutHelpDialog(): React.JSX.Element {
     {
       title: t('shortcuts.help.groups.navigation'),
       rows: [
+        { keys: [['Alt', '↑ / ↓']], label: t('shortcuts.keys.switchNode') },
+        { keys: [['Alt', 'Shift', '↑ / ↓']], label: t('shortcuts.keys.reorderNode') },
         { keys: [['G'], ['H']], label: t('shortcuts.keys.goHome') },
         { keys: [['G'], ['I']], label: t('shortcuts.keys.goInbox') },
         { keys: [['G'], ['C']], label: t('shortcuts.keys.goChat') }
@@ -52,7 +62,7 @@ export function ShortcutHelpDialog(): React.JSX.Element {
   ]
 
   return (
-    <Dialog open={open} onClose={() => setOpen(false)} title={t('shortcuts.help.title')} width={460}>
+    <>
       <div className={styles.groups}>
         {groups.map((group) => (
           <section key={group.title}>
@@ -76,6 +86,6 @@ export function ShortcutHelpDialog(): React.JSX.Element {
         ))}
       </div>
       <p className={styles.hint}>{t('shortcuts.help.hint')}</p>
-    </Dialog>
+    </>
   )
 }

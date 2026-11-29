@@ -20,6 +20,8 @@ export interface MenuItem {
 interface DropdownMenuProps {
   /** Renders the trigger; call `toggle` from its click handler. */
   trigger: (props: { open: boolean; toggle: () => void }) => ReactNode
+  header?: ReactNode
+  className?: string
   items: Array<MenuItem | 'separator'>
   align?: 'start' | 'end'
   /** Open upwards (for triggers near the bottom of the window). */
@@ -31,6 +33,8 @@ interface DropdownMenuProps {
 /** A small popover menu anchored to its trigger. Closes on outside click, Esc or selection. */
 export function DropdownMenu({
   trigger,
+  header,
+  className,
   items,
   align = 'end',
   placement = 'bottom',
@@ -88,11 +92,12 @@ export function DropdownMenu({
   const menuElement = open ? (
     <div
       ref={menu}
-      className={cx(styles.menu, portal ? styles.portal : styles[align], !portal && styles[placement])}
+      className={cx(styles.menu, className, portal ? styles.portal : styles[align], !portal && styles[placement])}
       style={portal ? portalStyle : undefined}
       data-positioned={!portal || portalStyle ? '' : undefined}
       role="menu"
     >
+      {header}
       {items.map((item, index) =>
         item === 'separator' ? (
           <div key={`separator-${index}`} className={styles.separator} role="separator" />

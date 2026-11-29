@@ -1,0 +1,130 @@
+.tagLink {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+  flex: 1;
+  color: var(--text);
+  text-decoration: none;
+}
+.tagLink b {
+  overflow-wrap: anywhere;
+}
+.orderHint {
+  margin-left: auto;
+  color: var(--muted-55);
+}
+.page {
+  min-width: 0;
+  flex: 1;
+  overflow: auto;
+  background: var(--bg);
+  color: var(--text);
+  container-type: inline-size;
+}
+.inner {
+  width: min(1150px, 100%);
+  margin: auto;
+  padding: 20px 24px;
+}
+.columns {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(175px, 26%);
+  gap: 20px;
+}
+.title,
+.between,
+.filters,
+.meta,
+.pager {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  align-items: center;
+}
+.title {
+  justify-content: space-between;
+  border-bottom: 1px solid var(--divider);
+}
+.title h1 {
+  margin: 10px 0;
+  font-size: 25px;
+  overflow-wrap: anywhere;
+}
+.page a {
+  color: var(--link);
+  text-decoration: none;
+}
+.page a:hover {
+  text-decoration: underline;
+}
+.meta,
+.page small,
+.page p {
+  font-size: 13px;
+  color: var(--muted-62);
+}
+.filters,
+.pager {
+  margin: 14px 0;
+}
+.filters a,
+.pager a,
+.related a {
+  padding: 4px 9px;
+  border: 1px solid var(--divider);
+  border-radius: 12px;
+  font-size: 13px;
+}
+.filters a[aria-current='page'] {
+  background: var(--selected);
+}
+.row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding: calc(10px + var(--row-padding-adjust, 0px)) 4px;
+  border-bottom: 1px solid var(--divider);
+}
+.row > div {
+  min-width: 0;
+}
+.row .headline {
+  font-weight: 650;
+  color: var(--text);
+  overflow-wrap: anywhere;
+}
+.row small {
+  white-space: nowrap;
+}
+.aside section {
+  border: 1px solid var(--divider);
+  border-radius: 12px;
+  padding: 11px 14px;
+  margin-bottom: 12px;
+  background: var(--card, var(--bg));
+}
+.aside h2 {
+  font-size: 15px;
+  margin: 4px 0 9px;
+}
+.aside ul {
+  padding-left: 18px;
+}
+.related {
+  display: flex;
+  gap: 5px;
+  flex-wrap: wrap;
+}
+.between {
+  justify-content: space-between;
+}
+@container (max-width:630px) {
+  .columns {
+    grid-template-columns: 1fr;
+  }
+  .inner {
+    padding: 14px;
+  }
+}

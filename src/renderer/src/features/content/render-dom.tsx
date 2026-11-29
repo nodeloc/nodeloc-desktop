@@ -1,5 +1,7 @@
 import { createElement, type ReactNode } from 'react'
 import { parseMediaEmbed } from '@shared/media-embed'
+import { SITE_ORIGIN } from '@shared/site'
+import { siteAttachmentKind } from '@shared/site-attachment'
 import type { Post } from '../../api/types'
 import { absoluteUrl } from '../../lib/discourse'
 import type { LightboxImage } from '../media/lightbox-store'
@@ -8,17 +10,21 @@ import { ContentImage } from './blocks/ContentImage'
 import { EmbeddedMedia } from './blocks/EmbeddedMedia'
 import { HiddenPlaceholder, UnlockedContent } from './blocks/HiddenContent'
 import { LazyVideoLink } from './blocks/LazyVideoLink'
+import { LinkPreview } from './blocks/LinkPreview'
 import { LocalDate } from './blocks/LocalDate'
 import { MathBlock } from './blocks/MathBlock'
 import { MiniAppLauncher } from './blocks/MiniAppLauncher'
+import { PostTabs } from './blocks/PostTabs'
 import { PollBlock } from './blocks/PollBlock'
 import { QuoteBlock } from './blocks/QuoteBlock'
 import { Spoiler } from './blocks/Spoiler'
+import { postReference, PostReference } from './post-reference'
 import { VideoBlock } from './blocks/VideoBlock'
 
 export interface RenderContext {
   /** The post being rendered, for data that lives outside the HTML (polls). */
   post?: Post
+  previewUrls?: string[]
   /** Images in document order, so the lightbox can page through the whole post. */
   images: LightboxImage[]
   /** Inside a link preview: images are decoration, not lightbox content. */
@@ -81,6 +87,7 @@ export function renderChildren(node: Node, context: RenderContext, keyPrefix: st
 function toProps(element: Element, key: string): Record<string, unknown> {
   const props: Record<string, unknown> = { key }
   for (const { name, value } of Array.from(element.attributes)) {
+    if (name === 'data-post-reference' || name === 'data-reference-name' || name === 'data-reference-node') continue
     if (name.startsWith('data-') || name.startsWith('aria-')) {
       props[name] = value
     } else if (RENAMED_ATTRIBUTES[name]) {
@@ -107,22 +114,22 @@ function numberAttribute(element: Element, name: string): number | undefined {
   return Number.isFinite(value) && value > 0 ? value : undefined
 }
 
-function image(img: Element, fullSize: string | null, context: RenderContext, key: string): ReactNode {
-  const src = img.getAttribute('src')
+function image(img: Element | null, fullSize: string | null, context: RenderContext, key: string, alt?: string): ReactNode {
+  const src = img?.getAttribute('src') || fullSize
   if (!src) return null
   const entry: LightboxImage = {
     src: absoluteUrl(fullSize ?? src),
     thumb: absoluteUrl(src),
-    alt: img.getAttribute('alt') ?? undefined,
-    width: numberAttribute(img, 'width'),
-    height: numberAttribute(img, 'height')
+    alt: img?.getAttribute('alt') || alt,
+    width: img ? numberAttribute(img, 'width') : undefined,
+    height: img ? numberAttribute(img, 'height') : undefined
   }
   const index = context.images.push(entry) - 1
   return (
     <ContentImage
       key={key}
       image={entry}
-      srcSet={img.getAttribute('srcset') ?? undefined}
+      srcSet={img?.getAttribute('srcset') ?? undefined}
       images={context.images}
       index={index}
     />
@@ -134,6 +141,8 @@ function renderElement(element: Element, context: RenderContext, key: string): R
   const classes = element.classList
 
   switch (tag) {
+    case 'input':
+      return element.getAttribute('type') === 'checkbox' ? <input key={key} type="checkbox" disabled checked={element.hasAttribute('checked')} /> : null
     case 'iframe': {
       const media = parseMediaEmbed(element.getAttribute('src'))
       return media ? <EmbeddedMedia key={key} media={media} title={element.getAttribute('title') ?? undefined} /> : null
@@ -144,7 +153,10 @@ function renderElement(element: Element, context: RenderContext, key: string): R
       const children = Array.from(element.childNodes).filter((node) => node.nodeType !== Node.TEXT_NODE || node.textContent?.trim())
       const anchor = children.length === 1 && children[0] instanceof Element && children[0].tagName === 'A' ? children[0] : null
       const media = !context.inOnebox && anchor ? parseMediaEmbed(anchor.getAttribute('href')) : null
-      return media ? <EmbeddedMedia key={key} media={media} /> : generic(element, context, key)
+      if (media) return <EmbeddedMedia key={key} media={media} />
+      const href = anchor?.getAttribute('href')
+      if (anchor?.classList.contains('onebox') && href && context.previewUrls?.includes(href)) return <LinkPreview key={key} href={href} urls={context.previewUrls} />
+      return generic(element, context, key)
     }
 
     case 'blockquote': {
@@ -158,7 +170,7 @@ function renderElement(element: Element, context: RenderContext, key: string): R
     }
 
     case 'div': {
-      if (classes.contains('discourse-app-embed')) {
+      if (classes.contains('discourse-app-embed') || classes.contains('app-embed')) {
         const installId = numberAttribute(element, 'data-app-install')
         return installId ? <MiniAppLauncher key={key} installId={installId} post={context.post} /> : null
       }
@@ -166,6 +178,25 @@ function renderElement(element: Element, context: RenderContext, key: string): R
         const anchor = element.querySelector('a.lightbox')
         const img = element.querySelector('img')
         return img ? image(img, anchor?.getAttribute('href') ?? null, context, key) : null
+      }
+      if (classes.contains('post-tabs')) {
+        const panes = Array.from(element.querySelectorAll(':scope > .tab-pane')).map((pane, i) => ({
+          title: pane.getAttribute('data-tab-title') ?? String(i + 1), active: pane.hasAttribute('data-tab-active'),
+          content: renderChildren(pane, context, key + '.' + i)
+        }))
+        return <PostTabs key={key} panes={panes} />
+      }
+      if (classes.contains('video-embed')) {
+        const provider = element.getAttribute('data-provider')
+        const id = element.getAttribute('data-video-id') ?? ''
+        if (provider === 'upload' && /^[a-f0-9]{40}$/i.test(id)) return <VideoBlock key={key} videoId={id} />
+        const media = parseMediaEmbed(element.querySelector('a')?.getAttribute('href'))
+        return media ? <EmbeddedMedia key={key} media={media} /> : generic(element, context, key)
+      }
+      if (classes.contains('hidden-block')) {
+        if (classes.contains('unlocked')) return generic(element, context, key)
+        return <HiddenPlaceholder key={key} kind={element.getAttribute('data-kind') === 'login' ? 'login' : 'trust'}
+          text={element.textContent ?? ''} node={element.getAttribute('data-join') === '1' ? element.getAttribute('data-node') : null} post={context.post} />
       }
       if (classes.contains('video-placeholder-container')) {
         const src = element.getAttribute('data-video-src')
@@ -176,15 +207,15 @@ function renderElement(element: Element, context: RenderContext, key: string): R
       if (classes.contains('lazy-video-container') || classes.contains('lazyYT')) {
         return <LazyVideoLink key={key} element={element} />
       }
-      if (classes.contains('poll')) {
+      if (classes.contains('poll') && context.post) {
         return (
-          <PollBlock key={key} name={element.getAttribute('data-poll-name') ?? 'poll'} post={context.post} />
+          <PollBlock key={key} name={element.getAttribute('data-poll') ?? element.getAttribute('data-poll-name') ?? 'poll'} post={context.post} />
         )
       }
       if (classes.contains('math')) {
         return <MathBlock key={key} tex={element.textContent ?? ''} display />
       }
-      if (classes.contains('spoiler')) {
+      if ((classes.contains('spoiler') || classes.contains('post-spoiler'))) {
         return (
           <Spoiler key={key} block>
             {renderChildren(element, context, key)}
@@ -206,7 +237,7 @@ function renderElement(element: Element, context: RenderContext, key: string): R
     }
 
     case 'span': {
-      if (classes.contains('spoiler') || classes.contains('spoiled')) {
+      if ((classes.contains('spoiler') || classes.contains('post-spoiler')) || classes.contains('spoiled')) {
         return <Spoiler key={key}>{renderChildren(element, context, key)}</Spoiler>
       }
       if (classes.contains('math')) {
@@ -220,7 +251,6 @@ function renderElement(element: Element, context: RenderContext, key: string): R
             key={key}
             kind="pay"
             amount={numberAttribute(element, 'data-amount')}
-            contentId={element.getAttribute('data-content-id') ?? undefined}
             post={context.post}
           />
         )
@@ -237,8 +267,8 @@ function renderElement(element: Element, context: RenderContext, key: string): R
       const code = element.querySelector(':scope > code')
       if (!code) return generic(element, context, key)
       const language = Array.from(code.classList)
-        .find((name) => name.startsWith('lang-'))
-        ?.slice('lang-'.length)
+        .find((name) => name.startsWith('lang-') || name.startsWith('language-'))
+        ?.replace(/^(lang|language)-/, '')
       return <CodeBlock key={key} code={code.textContent ?? ''} language={language} />
     }
 
@@ -262,13 +292,26 @@ function renderElement(element: Element, context: RenderContext, key: string): R
 
     case 'a': {
       if (classes.contains('anchor')) return null
+      const target = postReference(element)
+      if (target) return <PostReference key={key} target={target} source={element} />
       if (classes.contains('onebox') && !context.inOnebox) {
-        const media = parseMediaEmbed(element.getAttribute('href'))
+        const href = element.getAttribute('href')
+        const url = href ? URL.parse(href, SITE_ORIGIN) : null
+        if (url && siteAttachmentKind(url) === 'image') return image(element.querySelector('img'), url.href, context, key, element.textContent?.trim())
+        const media = parseMediaEmbed(href)
         if (media) return <EmbeddedMedia key={key} media={media} />
       }
       if (classes.contains('lightbox')) {
         const img = element.querySelector('img')
         return img ? image(img, element.getAttribute('href'), context, key) : generic(element, context, key)
+      }
+      if (!context.inOnebox && element.querySelector('img')) {
+        const href = element.getAttribute('href')
+        const url = href ? URL.parse(href, SITE_ORIGIN) : null
+        if (url && siteAttachmentKind(url) === 'image' && element.childElementCount === 1 && !element.textContent?.trim()) {
+          return image(element.querySelector('img'), url.href, context, key)
+        }
+        return generic(element, context, key, { ...context, inOnebox: true })
       }
       return generic(element, context, key)
     }
@@ -292,8 +335,14 @@ function renderElement(element: Element, context: RenderContext, key: string): R
         )
       }
       if (classes.contains('onebox')) {
-        const media = parseMediaEmbed(element.getAttribute('data-onebox-src'))
-          ?? parseMediaEmbed(element.querySelector('header.source a[href], h3 a[href], h4 a[href]')?.getAttribute('href'))
+        const source = element.getAttribute('data-onebox-src')
+        const linked = element.querySelector('header.source a[href], h3 a[href], h4 a[href]')?.getAttribute('href')
+        const href = source || linked
+        const url = href ? URL.parse(href, SITE_ORIGIN) : null
+        if (url && siteAttachmentKind(url) === 'image') {
+          return image(element.querySelector('.onebox-body img'), url.href, context, key, element.querySelector('h3,h4')?.textContent?.trim())
+        }
+        const media = parseMediaEmbed(source) ?? parseMediaEmbed(linked)
         if (media) return <EmbeddedMedia key={key} media={media} />
         return generic(element, context, key, { ...context, inOnebox: true })
       }

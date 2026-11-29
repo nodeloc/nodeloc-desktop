@@ -15,6 +15,15 @@ interface DiscardDialogProps {
   discardLabel?: string
 }
 
+export function DiscardChoices({ onCancel, onKeep, onDiscard, discardLabel }: Pick<DiscardDialogProps, 'onCancel' | 'onKeep' | 'onDiscard' | 'discardLabel'>) {
+  const { t } = useTranslation()
+  return <>
+    <Button variant="ghost" autoFocus onClick={onCancel}>{t('composer.discard.cancel')}</Button>
+    <Button variant="danger" onClick={onDiscard}>{discardLabel ?? t('composer.discard.discard')}</Button>
+    {onKeep && <Button variant="primary" onClick={onKeep}>{t('composer.discard.keep')}</Button>}
+  </>
+}
+
 /** Asked when closing a composer that has text. Keeping the draft is the default. */
 export function DiscardDialog({ open, onCancel, onKeep, onDiscard, title, body, discardLabel }: DiscardDialogProps): React.JSX.Element {
   const { t } = useTranslation()
@@ -24,21 +33,7 @@ export function DiscardDialog({ open, onCancel, onKeep, onDiscard, title, body, 
       onClose={onCancel}
       width={400}
       title={title ?? t('composer.discard.title')}
-      footer={
-        <>
-          <Button variant="ghost" onClick={onCancel}>
-            {t('composer.discard.cancel')}
-          </Button>
-          <Button className={styles.danger} onClick={onDiscard}>
-            {discardLabel ?? t('composer.discard.discard')}
-          </Button>
-          {onKeep && (
-            <Button variant="primary" onClick={onKeep}>
-              {t('composer.discard.keep')}
-            </Button>
-          )}
-        </>
-      }
+      footer={<DiscardChoices onCancel={onCancel} onKeep={onKeep} onDiscard={onDiscard} discardLabel={discardLabel} />}
     >
       <p className={styles.body}>{body ?? t('composer.discard.body')}</p>
     </Dialog>

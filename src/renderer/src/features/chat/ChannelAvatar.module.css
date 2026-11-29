@@ -28,8 +28,11 @@
 }
 
 .unread {
-  color: var(--muted-72);
-  background: var(--neutral-400);
+  display: inline-block;
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: var(--accent);
 }
 
 .mention {

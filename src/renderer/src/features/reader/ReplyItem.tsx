@@ -1,13 +1,17 @@
+import { useQuery } from '@tanstack/react-query'
+import { useActiveTopic } from './reader-store'
+import { readLottery } from './v1-topic'
 import { CircleMinus, CirclePlus, FoldVertical } from 'lucide-react'
 import type { CSSProperties } from 'react'
 import { useTranslation } from 'react-i18next'
 import { Link } from 'react-router'
 import type { Post } from '../../api/types'
+import { Avatar } from '../../components/Avatar'
 import { cx } from '../../lib/cx'
 import { paths } from '../../lib/routes'
 import { PostContent } from '../content/PostContent'
 import { useLocalPost } from '../interactions/post-overrides'
-import { UserAvatarButton } from '../profile/UserAvatarButton'
+import { UserAvatarLink } from '../profile/UserAvatarLink'
 import { DeletedNotice } from './DeletedNotice'
 import { LotteryCard } from './LotteryCard'
 import { PostActions } from './PostActions'
@@ -22,8 +26,8 @@ export const MAX_VISUAL_DEPTH = 8
  * Thread geometry, in px (mirrors ReplyItem.module.css). Each level indents
  * by the avatar plus its gap; a post's line runs down its avatar's centre.
  */
-const AVATAR = 28
-const INDENT = AVATAR + 8
+const AVATAR = 32
+const INDENT = AVATAR + 10
 const LINE_X = AVATAR / 2
 /** Post rows: from the row top to the avatar's centre (post padding + half the avatar). */
 const POST_ELBOW = 8 + AVATAR / 2
@@ -173,7 +177,9 @@ export function ReplyItem({ row, topicOwnerId, highlighted = false, onToggle }: 
         <article className={styles.post} id={`post-${post.post_number}`} data-post-number={post.post_number}>
           <div className={styles.gutter}>
             {hasAuthor ? (
-              <UserAvatarButton user={post} size={AVATAR} className={styles.avatar} tabIndex={-1} reportTarget={{ kind: 'post', post }} />
+              <UserAvatarLink username={post.username} className={styles.avatar}>
+                <Avatar template={post.avatar_template} username={post.username} size={AVATAR} />
+              </UserAvatarLink>
             ) : (
               <span className={styles.avatarPlaceholder} />
             )}
@@ -199,7 +205,7 @@ export function ReplyItem({ row, topicOwnerId, highlighted = false, onToggle }: 
               ) : (
                 <>
                   <PostContent html={local.cooked} post={post} size="reply" />
-                  {post.lottery && <LotteryCard lottery={post.lottery} />}
+                  <ReplyLottery post={post} />
                   <PostActions post={post} />
                 </>
               )}
@@ -242,4 +248,14 @@ export function MoreRepliesRow({ row, onLoad, onToggle }: MoreRepliesRowProps): 
       </div>
     </div>
   )
+}
+
+function ReplyLottery({ post }: { post: Post }): React.JSX.Element | null {
+  const hasLottery = useActiveTopic((s) => s.topic?.id === post.topic_id && Boolean(s.topic.has_lottery))
+  const query = useQuery({
+    queryKey: ['topic', post.topic_id, 'lottery', post.id], queryFn: () => readLottery(post),
+    enabled: hasLottery && !post.lottery, staleTime: 10 * 60_000
+  })
+  const lottery = post.lottery ?? query.data
+  return lottery ? <LotteryCard lottery={lottery} /> : null
 }

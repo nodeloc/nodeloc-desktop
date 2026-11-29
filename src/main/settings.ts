@@ -18,9 +18,10 @@ export interface Settings {
 }
 
 const DEFAULT_NOTIFICATIONS: NotificationSettings = {
+  unreadBadge: true,
   enabled: true,
   sound: true,
-  categories: { replies: true, likes: true, messages: true, chat: true, rewards: true, system: true }
+  categories: { replies: true, likes: true, messages: true, chat: true, nodes: true, rewards: true, system: true }
 }
 
 const DEFAULTS: Settings = {
@@ -93,6 +94,7 @@ function sanitizeNotifications(value: unknown): NotificationSettings {
     categories[category] = typeof flag === 'boolean' ? flag : DEFAULT_NOTIFICATIONS.categories[category]
   }
   return {
+    unreadBadge: typeof raw.unreadBadge === 'boolean' ? raw.unreadBadge : DEFAULT_NOTIFICATIONS.unreadBadge,
     enabled: typeof raw.enabled === 'boolean' ? raw.enabled : DEFAULT_NOTIFICATIONS.enabled,
     sound: typeof raw.sound === 'boolean' ? raw.sound : DEFAULT_NOTIFICATIONS.sound,
     categories

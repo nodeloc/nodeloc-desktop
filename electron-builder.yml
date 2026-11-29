@@ -4,12 +4,26 @@ directories:
   buildResources: build
   output: release/${version}
 files:
-  - out/**
+  - out/main/**
+  - out/preload/**
+  - out/renderer/**
   - resources/**
   - package.json
   - '!**/*.map'
 asarUnpack:
   - resources/**
+extraResources:
+  - from: LICENSE
+    to: licenses/NodeLoc-LICENSE.txt
+  - from: src/renderer/src/assets/fonts
+    to: licenses/fonts
+    filter:
+      - '*-OFL.txt'
+  - from: invox
+    to: licenses/invox
+    filter:
+      - LICENSE
+      - 'Help/*license.txt'
 protocols:
   - name: NodeLoc
     schemes:

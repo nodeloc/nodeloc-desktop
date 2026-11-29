@@ -1,19 +1,15 @@
 ﻿#pragma once
 
-// 将数字转换为字符串
-#define STRINGIFY(x) #x
-#define TOSTRING(x) STRINGIFY(x)
-
 // 版本号定义
 #define APP_VERSION_MAJOR   0
-#define APP_VERSION_MINOR   1
+#define APP_VERSION_MINOR   2
 #define APP_VERSION_BUILD   0
 #define APP_VERSION_REVISION 0
 
 // 应用程序配置
 #define APP_NAME           L"NodeLoc"
 #define APP_PRODUCT_NAME   L"NodeLoc"
-#define APP_VERSION        L"" TOSTRING(APP_VERSION_MAJOR) "." TOSTRING(APP_VERSION_MINOR) "." TOSTRING(APP_VERSION_BUILD) "." TOSTRING(APP_VERSION_REVISION)
+#define APP_VERSION        L"0.2.0.0"
 #define APP_PUBLISHER      L"NodeLoc"
 #define APP_EXE_NAME       L"NodeLoc.exe"
 #define APP_UNINSTALL_NAME L"Uninstaller.exe"

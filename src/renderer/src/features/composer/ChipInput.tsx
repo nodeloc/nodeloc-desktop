@@ -134,6 +134,7 @@ export function ChipInput({
       ))}
       <input
         ref={input}
+        aria-invalid={invalid || undefined}
         id={id}
         className={styles.input}
         value={query}

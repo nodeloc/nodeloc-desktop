@@ -47,7 +47,7 @@ export function UserFlair({ flair, size = 16 }: { flair: FlairFields; size?: num
         width: size,
         height: size,
         background: flair.flair_bg_color ? `#${flair.flair_bg_color}` : undefined,
-        color: flair.flair_color ? `#${flair.flair_color}` : undefined
+        color: flair.flair_color ? `#${flair.flair_color}` : flair.flair_bg_color ? '#fff' : undefined
       }}
     >
       <IconComponent size={Math.round(size * 0.66)} />

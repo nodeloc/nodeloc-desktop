@@ -182,6 +182,8 @@ export interface UserOption {
 }
 
 export interface CurrentUser {
+  can_enter_admin?: boolean
+  can_review?: boolean
   id: number
   username: string
   name?: string | null
@@ -192,8 +194,8 @@ export interface CurrentUser {
   admin: boolean
   moderator: boolean
   staff?: boolean
-  unread_notifications: number
-  unread_high_priority_notifications: number
+  unread_notifications?: number
+  unread_high_priority_notifications?: number
   all_unread_notifications_count?: number
   new_personal_messages_notifications_count?: number
   can_create_topic?: boolean
@@ -208,10 +210,12 @@ export interface CurrentUser {
   chat_channels?: unknown
   /** discourse-featured-topic: in `featured_topic_allowed_groups`. */
   can_feature_topics?: boolean
-}
-
-export interface CurrentUserResponse {
-  current_user: CurrentUser
+  can_manage_chat_channels?: boolean
+  can_moderate_chat?: boolean
+  can_create_lottery?: boolean
+  can_create_trade?: boolean
+  can_see_hidden?: boolean
+  can_vote_down?: boolean
 }
 
 // ---------------------------------------------------------------------------
@@ -326,8 +330,34 @@ export interface Tag {
 
 export type VoteDirection = 'up' | 'down' | 'none'
 
-export interface TopicListItem {
+export interface RepostSummary {
+  footer?: string
   id: number
+  state: string
+  unavailable?: boolean
+  title?: string
+  excerpt?: string
+  node_slug?: string
+  author?: string
+  image_url?: string
+  adult?: boolean
+  vote_score?: number
+  reply_count?: number
+}
+
+export interface TopicSpecial {
+  kind: 'lottery' | 'red_envelope' | 'poll' | 'trade'
+  status: 'open' | 'ended'
+  at?: string | null
+}
+
+export interface TopicListItem {
+  node?: Pick<Category, 'slug' | 'name' | 'uploaded_logo' | 'uploaded_logo_dark'> & { color?: string }
+  repost?: RepostSummary | null
+  special?: TopicSpecial | null
+  viewerSaved?: boolean
+  id: number
+  bookmark?: { id: number; postNumber: number; author?: string }
   title: string
   fancy_title?: string
   slug: string
@@ -453,6 +483,9 @@ export interface LotteryParticipant {
 }
 
 export interface Lottery {
+  owner?: string
+  topic_id?: number
+  drawn_at?: string | null
   id: number
   title: string
   user_id: number
@@ -464,7 +497,7 @@ export interface Lottery {
   min_tickets_per_user: number
   min_trust_level: number
   draw_at: string
-  status: 'open' | 'drawn' | 'closed'
+  status: 'open' | 'drawn' | 'closed' | 'failed' | 'cancelled'
   levels: Array<{ id: number; name: string; prize: string; quantity: number }>
   tickets_count: number
   participants_count: number
@@ -474,10 +507,13 @@ export interface Lottery {
   can_manage: boolean | null
   can_close: boolean
   participants: LotteryParticipant[]
-  winners?: Array<{ username: string; avatar_template: string; level_name: string; prize: string }>
+  winners?: Array<{ username: string; avatar_template: string; level_name: string; prize: string; tickets?: number; joined_at?: string }>
 }
 
 export interface RedEnvelope {
+  refunded_points?: number
+  expires_at?: string
+  claims?: Array<{ post_id: number; points: number; username: string; created_at: string }>
   id: number
   topic_id: number
   user_id: number
@@ -581,6 +617,7 @@ export interface Post extends FlairFields {
   accepted_answer?: boolean
 
   // Nested replies
+  collapsed?: boolean
   direct_reply_count?: number
   total_descendant_count?: number
   /**
@@ -598,7 +635,33 @@ export interface TopicParticipant extends BasicUser, FlairFields {
   post_count: number
 }
 
+export interface TopicRemoval {
+  reason: string
+  by: string
+  at: string
+  reputation_penalty: number
+  refunded: boolean
+  strikes_90d: number
+  can_appeal?: boolean
+  appealed?: boolean
+  appeal_deadline: string
+  reputation_before?: number
+  reputation_after?: number
+  review_item_id?: number
+}
+
+export interface BestAnswer {
+  post_id: number
+  post_number: number
+  username: string
+  accepted_by: 'author' | 'moderator'
+  reputation_awarded: number
+}
+
 export interface TopicDetails {
+  removal?: TopicRemoval
+  can_accept?: boolean
+  accepted_answer?: BestAnswer | null
   can_edit?: boolean
   notification_level?: number
   participants?: TopicParticipant[]
@@ -610,6 +673,7 @@ export interface TopicDetails {
 }
 
 export interface TopicView {
+  node_slug?: string
   id: number
   title: string
   fancy_title?: string
@@ -638,6 +702,8 @@ export interface TopicView {
   draft_key?: string
 
   is_featured?: boolean
+  has_trade?: boolean
+  has_lottery?: boolean
   red_envelope?: RedEnvelope | null
   repost_count?: number
   pinned_post_ids?: number[]

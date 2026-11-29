@@ -15,7 +15,7 @@ body {
   overflow: hidden;
   font-family: var(--font-sans);
   font-size: 14px;
-  line-height: 1.5;
+  line-height: 1.45;
   color: var(--text);
   background: var(--bg);
   -webkit-font-smoothing: antialiased;
@@ -64,9 +64,32 @@ a {
   text-decoration: none;
 }
 
-:focus-visible {
-  outline: 2px solid var(--accent);
+:where(:focus-visible) {
+  outline: var(--focus-outline);
   outline-offset: 2px;
+}
+
+/* Standalone fields highlight their border. Inputs inside an editor or a
+   search box delegate the indicator to that frame. */
+:is(input, textarea, select):not(:where([type='checkbox'], [type='radio'], [type='range'], [type='color'], [type='file'], [type='button'], [type='submit'], [type='reset'], [type='image'])):focus-visible {
+  outline: none;
+  border-color: var(--field-focus-color, var(--focus-border));
+  box-shadow: var(--field-focus-indicator, 0 0 0 2px color-mix(in srgb, var(--field-focus-color, var(--accent)) 14%, transparent));
+}
+
+[aria-invalid='true'] {
+  --field-focus-color: var(--danger);
+}
+
+@media (forced-colors: active) {
+  :root {
+    --focus-outline: 2px solid Highlight;
+    --focus-border: Highlight;
+  }
+  :is(input, textarea, select):focus-visible {
+    outline: var(--field-focus-indicator, var(--focus-outline));
+    outline-offset: -1px;
+  }
 }
 
 ::selection {
@@ -94,12 +117,25 @@ a {
   background: transparent;
 }
 
+html[data-body-text-size='small'] [data-post-number] { --post-text-offset: -2px; }
+html[data-body-text-size='large'] [data-post-number] { --post-text-offset: 2px; }
+
+html[data-reduced-motion='true'] *,
+html[data-reduced-motion='true'] *::before,
+html[data-reduced-motion='true'] *::after {
+  animation-duration: 0.01ms !important;
+  animation-iteration-count: 1 !important;
+  transition-duration: 0s !important;
+  scroll-behavior: auto !important;
+}
+
 @media (prefers-reduced-motion: reduce) {
   *,
   *::before,
   *::after {
+    scroll-behavior: auto !important;
     animation-duration: 0.01ms !important;
     animation-iteration-count: 1 !important;
-    transition-duration: 0.01ms !important;
+    transition-duration: 0s !important;
   }
 }

@@ -2,7 +2,9 @@
   position: absolute;
   right: 0;
   z-index: 600;
-  width: 248px;
+  width: min(248px, 70vw);
+  max-height: 250px;
+  overflow: auto;
   padding: var(--space-3);
   border-radius: var(--radius-md);
   background: var(--bg);

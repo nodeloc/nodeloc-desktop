@@ -1,47 +1,64 @@
-/*
- * Design tokens, value-for-value from the iOS app's Theme.swift.
- * Light is the default; dark follows the OS or the in-app choice
- * (the main process sets nativeTheme.themeSource, which drives this query).
- */
+@font-face {
+  font-family: 'IBM Plex Sans';
+  src: url('../assets/fonts/ibm-plex-sans.woff2') format('woff2');
+  font-weight: 100 700;
+  font-display: swap;
+}
+@font-face {
+  font-family: 'Bricolage Grotesque';
+  src: url('../assets/fonts/bricolage-grotesque.woff2') format('woff2');
+  font-weight: 200 800;
+  font-display: swap;
+}
+
 :root {
   color-scheme: light;
 
   /* Core roles */
   --bg: #ffffff;
-  --surface: #f7f7f7;
-  --text: #222222;
-  --divider: rgb(34 34 34 / 0.12);
-  --accent: #009966;
+  --surface: #f6f8f9;
+  --sidebar-surface: #f2f5f6;
+  --text: #0f1a1c;
+  --divider: #e5ebee;
+  --accent: #007a52;
+  --on-accent: #ffffff;
+  --on-accent-hover: #ffffff;
+  --on-accent-active: #ffffff;
+  --card: var(--bg);
+  --field: var(--sidebar-surface);
   --accent-2: #ff9933;
-  --header-bg: #ffffff;
-  --header-text: #333333;
-  --selected: #cdfeee;
-  --hover: #f2f2f2;
+  --rail-chip: #17332a;
+  --header-bg: #0b1f18;
+  --header-text: #ffffff;
+  --selected: #e6f4ee;
+  --hover: #eaf0f1;
   --highlight: #ffff4d;
-  --danger: #c80001;
-  --success: #009900;
+  --danger: #b3261e;
+  --success: #007a52;
   --love: #fa6c8d;
-  --link: #3366ff;
+  --link: #00573b;
+  --focus-outline: 1px solid var(--accent);
+  --focus-border: var(--accent);
 
   /* Neutral ramp */
   --neutral-100: #ffffff;
-  --neutral-200: #f7f7f7;
-  --neutral-300: #f2f2f2;
-  --neutral-400: #e3e3e3;
-  --neutral-500: #bdbdbd;
-  --neutral-600: #8f8f8f;
-  --neutral-700: #666666;
-  --neutral-800: #333333;
-  --neutral-900: #222222;
+  --neutral-200: #f2f5f6;
+  --neutral-300: #e5ebee;
+  --neutral-400: #dce3e6;
+  --neutral-500: #aabac0;
+  --neutral-600: #8ba2ad;
+  --neutral-700: #576f76;
+  --neutral-800: #30474b;
+  --neutral-900: #0f1a1c;
 
   /* Accent ramp */
-  --accent-100: #cdfeee;
+  --accent-100: #e6f4ee;
   --accent-200: #a3f6dc;
   --accent-300: #6fe9c5;
   --accent-400: #3ad4a8;
-  --accent-500: #009966;
+  --accent-500: #007a52;
   --accent-600: #00875a;
-  --accent-700: #00714c;
+  --accent-700: #00573b;
   --accent-800: #005a3e;
   --accent-900: #00402c;
 
@@ -53,24 +70,24 @@
   /* Muted text: the text color at fixed opacities, as on iOS */
   --muted-28: color-mix(in srgb, var(--text) 28%, transparent);
   --muted-35: color-mix(in srgb, var(--text) 35%, transparent);
-  --muted-45: color-mix(in srgb, var(--text) 45%, transparent);
-  --muted-55: color-mix(in srgb, var(--text) 55%, transparent);
-  --muted-62: color-mix(in srgb, var(--text) 62%, transparent);
-  --muted-72: color-mix(in srgb, var(--text) 72%, transparent);
-  --muted-88: color-mix(in srgb, var(--text) 88%, transparent);
+  --muted-45: #718991;
+  --muted-55: #607981;
+  --muted-62: #576f76;
+  --muted-72: #40585f;
+  --muted-88: #25383c;
 
   /* Spacing */
-  --space-1: 2.8px;
-  --space-2: 5.6px;
-  --space-3: 8.4px;
-  --space-4: 11.2px;
-  --space-6: 16.8px;
-  --space-8: 22.4px;
+  --space-1: 2px;
+  --space-2: 4px;
+  --space-3: 8px;
+  --space-4: 12px;
+  --space-6: 16px;
+  --space-8: 24px;
 
   /* Radii */
   --radius-sm: 4px;
   --radius-md: 8px;
-  --radius-lg: 14px;
+  --radius-lg: 12px;
   --radius-pill: 999px;
 
   /* Elevation: hairline edge plus ambient shadow */
@@ -79,8 +96,7 @@
   --elevation-lg: 0 0 0 1px var(--neutral-500), 0 16px 40px rgb(0 0 0 / 0.14);
 
   /* Type */
-  --font-sans: 'Inter', 'Segoe UI Variable Text', 'Segoe UI', 'Microsoft YaHei UI', 'Microsoft YaHei',
-    sans-serif;
+  --font-sans: 'IBM Plex Sans', 'Noto Sans SC', 'Microsoft YaHei UI', system-ui, sans-serif;
   --font-mono: 'Cascadia Code', 'Cascadia Mono', Consolas, 'Microsoft YaHei UI', monospace;
 
   /* Motion */
@@ -88,23 +104,34 @@
   --duration-quick: 180ms;
 
   /* Desktop layout */
-  --titlebar-height: 36px;
+  --titlebar-height: 40px;
   --rail-width: 72px;
-  --sidebar-width: 320px;
-  --detail-width: 320px;
+  --sidebar-width: 256px;
+  --detail-width: 264px;
 }
 
 @media (prefers-color-scheme: dark) {
   :root {
     color-scheme: dark;
 
-    --bg: #0b0f0e;
-    --surface: #171c1a;
-    --text: #f1f4f2;
-    --divider: rgb(255 255 255 / 0.14);
-    --accent: #26d99b;
+    --bg: #17221f;
+    --surface: #121c19;
+    --sidebar-surface: #121c19;
+    --muted-45: #8ba2ad;
+    --muted-55: #9eb0b7;
+    --muted-62: #aabdbe;
+    --muted-72: #c2ced1;
+    --muted-88: #dce5e7;
+    --text: #e8eeec;
+    --divider: #24332f;
+    --accent: #5bd6a6;
+    --on-accent: #10271e;
+    --on-accent-hover: #10271e;
+    --on-accent-active: #10271e;
+    --card: var(--surface);
     --accent-2: #ffb15c;
-    --header-bg: #0b0f0e;
+    --rail-chip: #16241f;
+    --header-bg: #07120f;
     --header-text: #f1f4f2;
     --selected: #133d31;
     --hover: #202624;
@@ -112,7 +139,7 @@
     --danger: #ff6b6b;
     --success: #4adb84;
     --love: #ff7a9a;
-    --link: #7ea7ff;
+    --link: #67dfaf;
 
     --neutral-100: #f7faf8;
     --neutral-200: #eef2ef;
@@ -138,4 +165,14 @@
     --accent-2-500: #ffb15c;
     --accent-2-600: #ffc078;
   }
+}
+
+:root[data-density='comfortable'] {
+  --row-padding-adjust: 3px;
+  --row-height-adjust: 6px;
+}
+
+:root[data-density='compact'] {
+  --row-padding-adjust: -3px;
+  --row-height-adjust: -6px;
 }

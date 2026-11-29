@@ -2,7 +2,18 @@ import { defineMessages } from '../../i18n/define'
 
 export default defineMessages({
   'zh-CN': {
+    manage: { more: '更多', roster: '群成员', find: '搜索要邀请的人', invite: '邀请', add: '添加成员', groupName: '群名称', rename: '修改群名', transfer: '转让群主', remove: '移出', dissolve: '解散群聊', leaveGroup: '退出群聊', leaveChannel: '退出频道', read: '全部标为已读', archive: '归档频道', createChannel: '新建频道', editChannel: '修改频道', slug: '短标识', channelName: '频道名称', description: '简介', staffOnly: '仅管理人员发言', transferConfirm: '把群主转让给 {{username}}？', kickConfirm: '把 {{username}} 移出群聊？', dissolveConfirm: '解散后所有成员都会被移出，聊天记录不再保留。确认解散？', leaveConfirm: '确认退出这个会话？', archiveConfirm: '确认归档这个频道？' },
+    searchHistory: '搜索聊天记录', searchOlder: '搜索更早的聊天记录',
     title: '聊天',
+    memberList: '成员',
+    recentSpeakers: '近期发言',
+    owner: '群主',
+    memberSince: '加入',
+    viewProfile: '看主页',
+    searchLoaded: '搜索已载入的消息',
+    noMatches: '没有匹配的消息',
+    mute: '免打扰',
+    unmute: '取消免打扰',
     channels: '频道',
     directMessages: '私聊',
     newDirectMessage: '发起私聊',
@@ -19,7 +30,17 @@ export default defineMessages({
       empty: '还没有会话，发起一个私聊吧',
       noMessages: '暂无消息'
     },
+    event: {
+      group_created: '{{actor}} 创建了群聊并邀请了 {{users}}',
+      member_added: '{{actor}} 邀请 {{users}} 加入群聊',
+      member_removed: '{{actor}} 将 {{users}} 移出群聊',
+      member_left: '{{actor}} 退出了群聊',
+      group_renamed: '{{actor}} 将群聊重命名为「{{name}}」',
+      owner_transferred: '{{actor}} 将群主转让给了 {{users}}',
+      channel_created: '{{actor}} 创建了频道 #{{name}}'
+    },
     channel: {
+      staffOnly: '仅站务可发言',
       threads: '讨论串',
       info: '频道信息',
       members: '{{count}} 位成员',
@@ -61,6 +82,7 @@ export default defineMessages({
       editing: '编辑消息',
       cancel: '取消',
       send: '发送',
+      emoji: '插入表情', mention: '提及用户', image: '上传图片', findUser: '搜索用户名', noCandidates: '没有匹配的用户',
       attach: '上传图片或文件',
       uploading: '正在上传…',
       uploadFailed: '上传失败',
@@ -86,7 +108,18 @@ export default defineMessages({
     }
   },
   en: {
+    manage: { more: 'More', roster: 'Group members', find: 'Search for people to invite', invite: 'Invite', add: 'Add members', groupName: 'Group name', rename: 'Rename group', transfer: 'Transfer ownership', remove: 'Remove', dissolve: 'Dissolve group', leaveGroup: 'Leave group', leaveChannel: 'Leave channel', read: 'Mark all as read', archive: 'Archive channel', createChannel: 'Create channel', editChannel: 'Edit channel', slug: 'Short identifier', channelName: 'Channel name', description: 'Description', staffOnly: 'Only staff can post', transferConfirm: 'Transfer ownership to {{username}}?', kickConfirm: 'Remove {{username}} from the group?', dissolveConfirm: 'Dissolve this group and remove its members and message history?', leaveConfirm: 'Leave this conversation?', archiveConfirm: 'Archive this channel?' },
+    searchHistory: 'Search chat history', searchOlder: 'Search older messages',
     title: 'Chat',
+    memberList: 'Members',
+    recentSpeakers: 'Recent speakers',
+    owner: 'Owner',
+    memberSince: 'Joined',
+    viewProfile: 'View profile',
+    searchLoaded: 'Search loaded messages',
+    noMatches: 'No matching messages',
+    mute: 'Mute',
+    unmute: 'Unmute',
     channels: 'Channels',
     directMessages: 'Direct messages',
     newDirectMessage: 'New direct message',
@@ -103,7 +136,17 @@ export default defineMessages({
       empty: 'No conversations yet. Start a direct message.',
       noMessages: 'No messages yet'
     },
+    event: {
+      group_created: '{{actor}} created this group and invited {{users}}',
+      member_added: '{{actor}} invited {{users}} to the group',
+      member_removed: '{{actor}} removed {{users}} from the group',
+      member_left: '{{actor}} left the group',
+      group_renamed: '{{actor}} renamed the group to “{{name}}”',
+      owner_transferred: '{{actor}} transferred ownership to {{users}}',
+      channel_created: '{{actor}} created #{{name}}'
+    },
     channel: {
+      staffOnly: 'Only staff can post here',
       threads: 'Threads',
       info: 'Channel info',
       members: '{{count}} members',
@@ -145,6 +188,7 @@ export default defineMessages({
       editing: 'Editing message',
       cancel: 'Cancel',
       send: 'Send',
+      emoji: 'Insert emoji', mention: 'Mention a user', image: 'Upload images', findUser: 'Search usernames', noCandidates: 'No matching users',
       attach: 'Upload an image or file',
       uploading: 'Uploading…',
       uploadFailed: 'Upload failed',

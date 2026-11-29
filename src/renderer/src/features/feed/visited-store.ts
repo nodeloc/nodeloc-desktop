@@ -20,13 +20,13 @@ interface VisitedState {
   recent: readonly VisitedTopic[]
   /**
    * Server read-list entries hidden by "clear": topic id → how far it had been
-   * read then. A topic comes back once it is read further or opened here again.
+   * read then, stored separately for each account.
    */
-  hiddenRead: Readonly<Record<number, number>>
+  hiddenRead: Readonly<Record<string, Record<number, number>>>
   markVisited: (topicId: number) => void
   recordTopic: (topic: VisitedTopic) => void
   /** Clears the local history and hides the given server entries. */
-  clearRecent: (serverTopics?: ReadonlyArray<{ id: number; lastReadPostNumber: number }>) => void
+  clearRecent: (username: string | undefined, topics: ReadonlyArray<{ id: number; lastReadPostNumber?: number }>) => void
 }
 
 /**
@@ -43,23 +43,16 @@ export const useVisitedTopics = create<VisitedState>()(
       markVisited: (topicId) =>
         set((state) => (state.visited.has(topicId) ? state : { visited: new Set(state.visited).add(topicId) })),
       recordTopic: (topic) =>
-        set((state) => {
-          const hiddenRead = { ...state.hiddenRead }
-          delete hiddenRead[topic.id]
-          return {
-            recent: [topic, ...state.recent.filter((item) => item.id !== topic.id)].slice(0, RECENT_LIMIT),
-            hiddenRead
-          }
-        }),
-      clearRecent: (serverTopics = []) =>
-        set((state) => {
-          const hiddenRead = { ...state.hiddenRead }
-          for (const topic of serverTopics) hiddenRead[topic.id] = topic.lastReadPostNumber
-          return { recent: [], hiddenRead }
-        })
+        set((state) => ({ recent: [topic, ...state.recent.filter((item) => item.id !== topic.id)].slice(0, RECENT_LIMIT) })),
+      clearRecent: (username, topics) => set((state) => {
+        if (!username) return { recent: [] }
+        const hidden = { ...state.hiddenRead[username] }
+        for (const item of topics) hidden[item.id] = item.lastReadPostNumber ?? 0
+        return { hiddenRead: { ...state.hiddenRead, [username]: hidden } }
+      })
     }),
     {
-      name: 'nodeloc.recent-topics',
+      name: 'nodeloc.v1.recent-topics',
       partialize: (state) => ({ recent: state.recent, hiddenRead: state.hiddenRead })
     }
   )

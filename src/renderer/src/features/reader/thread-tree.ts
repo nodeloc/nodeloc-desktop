@@ -71,7 +71,7 @@ export function flattenThread(roots: Post[], options: FlattenOptions): ThreadRow
     const state = childState[post.id]
     const children = state ? state.posts : (post.children ?? [])
     const lowScore = isLowScore(post, collapseThreshold)
-    const collapsed = toggles.get(post.id) ?? lowScore
+    const collapsed = toggles.get(post.id) ?? (lowScore || Boolean(post.collapsed))
 
     const total = post.direct_reply_count ?? children.length
     const remaining = state ? (state.nextPage === null ? 0 : Math.max(total - children.length, 1)) : Math.max(total - children.length, 0)

@@ -11,27 +11,29 @@ import { defaultRedEnvelope, type RedEnvelopeConfig } from './red-envelope'
 import { RedEnvelopePanel } from './RedEnvelopePanel'
 
 interface TopicExtrasProps {
+  showAddButtons?: boolean
   readPermission: number | null
+  maxReadTier: number
   onReadPermissionChange: (value: number | null) => void
   /** Leave the handler out where lotteries can't be added. */
   lottery?: LotteryConfig | null
   onLotteryChange?: (next: LotteryConfig | null) => void
   lotteryProblem?: string | null
-  lotteryCap?: number | null
   /** Leave the handler out where red envelopes can't be added (anything but a new topic). */
   redEnvelope?: RedEnvelopeConfig | null
   onRedEnvelopeChange?: (next: RedEnvelopeConfig | null) => void
   redEnvelopeProblem?: string | null
 }
 
-/** Topic-level options under the body: read permission, lottery, red envelope. Plugins that aren't installed stay hidden. */
+/** Topic visibility and optional features below the post body. */
 export function TopicExtras({
+  showAddButtons = true,
   readPermission,
+  maxReadTier,
   onReadPermissionChange,
   lottery,
   onLotteryChange,
   lotteryProblem,
-  lotteryCap,
   redEnvelope,
   onRedEnvelopeChange,
   redEnvelopeProblem
@@ -47,13 +49,13 @@ export function TopicExtras({
           <LockKeyhole />
           {t('composer.readPermission.label')}
         </label>
-        <ReadPermissionSelect id={readPermissionId} value={readPermission} onChange={onReadPermissionChange} />
-        {onLotteryChange && features?.lottery && !lottery && (
+        <ReadPermissionSelect id={readPermissionId} value={readPermission} maxTier={maxReadTier} onChange={onReadPermissionChange} />
+        {showAddButtons && onLotteryChange && features?.lottery && !lottery && (
           <Button size="sm" variant="ghost" icon={<Gift />} onClick={() => onLotteryChange(defaultLottery())}>
             {t('composer.lottery.add')}
           </Button>
         )}
-        {onRedEnvelopeChange && features?.red_envelope && !redEnvelope && (
+        {showAddButtons && onRedEnvelopeChange && features?.red_envelope && !redEnvelope && (
           <Button size="sm" variant="ghost" icon={<Wallet />} onClick={() => onRedEnvelopeChange(defaultRedEnvelope())}>
             {t('composer.redEnvelope.add')}
           </Button>
@@ -66,7 +68,6 @@ export function TopicExtras({
           onChange={onLotteryChange}
           onRemove={() => onLotteryChange(null)}
           problem={lotteryProblem}
-          cap={lotteryCap}
         />
       )}
       {redEnvelope && onRedEnvelopeChange && (

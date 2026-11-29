@@ -1,4 +1,4 @@
-import { List, Rows3, SquareStack } from 'lucide-react'
+import { List, Rows3, SquareStack, Type } from 'lucide-react'
 import type { ReactNode } from 'react'
 import { useTranslation } from 'react-i18next'
 import { cx } from '../../lib/cx'
@@ -8,12 +8,14 @@ import styles from './ReadingModeSwitch.module.css'
 const ICONS: Record<ReadingMode, ReactNode> = {
   compact: <List />,
   expanded: <Rows3 />,
-  card: <SquareStack />
+  card: <SquareStack />,
+  title: <Type />
 }
 
-export function ReadingModeSwitch(): React.JSX.Element {
+export function ReadingModeSwitch({ currentMode }: { currentMode?: ReadingMode }): React.JSX.Element {
   const { t } = useTranslation()
-  const mode = useReadingMode((state) => state.mode)
+  const stored = useReadingMode((state) => state.mode)
+  const mode = currentMode ?? stored
   const setMode = useReadingMode((state) => state.setMode)
 
   return (

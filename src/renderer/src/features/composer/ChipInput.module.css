@@ -13,7 +13,7 @@
 }
 
 .focused {
-  border-color: var(--accent);
+  border-color: var(--focus-border);
 }
 
 .invalid {
@@ -60,6 +60,7 @@
 }
 
 .input {
+  --field-focus-indicator: none;
   flex: 1 0 120px;
   min-width: 0;
   height: 28px;

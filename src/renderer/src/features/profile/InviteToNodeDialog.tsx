@@ -1,8 +1,8 @@
 import { Send } from 'lucide-react'
+import { useQuery } from '@tanstack/react-query'
 import { useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { apiRequest } from '../../api/client'
-import type { NodeSummary } from '../../api/types'
 import { useErrorMessage } from '../../api/use-error-message'
 import { Button } from '../../components/Button'
 import { Dialog } from '../../components/Dialog'
@@ -12,13 +12,9 @@ import { SkeletonGroup, SkeletonLine } from '../../components/Skeleton'
 import { showToast } from '../../components/toast-store'
 import { cx } from '../../lib/cx'
 import { useAuthState } from '../account/use-session'
-import { useNodesByUser } from './use-profile'
 import styles from './InviteToNodeDialog.module.css'
 
-interface InviteResult {
-  invited: string[]
-  skipped: Array<{ username: string; reason: string }>
-}
+interface InviteNode { slug: string; name: string; color: string }
 
 export function InviteToNodeDialog({ username, onClose }: { username: string; onClose: () => void }): React.JSX.Element {
   const me = useAuthState().username
@@ -37,32 +33,28 @@ function InviteTitle({ username }: { username: string }): React.JSX.Element {
 function InviteToNodeContent({ owner, username, onClose }: { owner: string; username: string; onClose: () => void }): React.JSX.Element {
   const { t } = useTranslation()
   const errorMessage = useErrorMessage()
-  const nodes = useNodesByUser(owner)
-  const [selected, setSelected] = useState<number | null>(null)
+  const nodes = useQuery({
+    queryKey: ['profile-invite-nodes', owner],
+    queryFn: () => apiRequest<{ joined: InviteNode[] }>({ path: '/api/v1/me/nodes' })
+  })
+  const [selected, setSelected] = useState<string | null>(null)
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState<string | null>(null)
 
-  const owned = nodes.data?.owned ?? []
-  const ids = new Set(owned.map((node) => node.id))
-  const choices = [...owned, ...(nodes.data?.moderated ?? []).filter((node) => !ids.has(node.id))]
-  const chosen = choices.find((node) => node.id === selected)
+  const choices = nodes.data?.joined ?? []
+  const chosen = choices.find(node => node.slug === selected)
 
   const invite = async (): Promise<void> => {
     if (!chosen || busy) return
     setBusy(true)
     setError(null)
     try {
-      const result = await apiRequest<InviteResult>({
+      await apiRequest({
         method: 'POST',
-        path: `/node/${chosen.id}/invite-members.json`,
-        form: [['usernames', username]],
+        path: '/api/v1/nodes/' + encodeURIComponent(chosen.slug) + '/invitees',
+        json: { username },
         priority: 'user'
       })
-      if (!result.invited.some((value) => value.toLowerCase() === username.toLowerCase())) {
-        const reason = result.skipped.find((entry) => entry.username.toLowerCase() === username.toLowerCase())?.reason
-        setError(t(`profile.invite.skipped.${reason ?? 'unknown'}`))
-        return
-      }
       showToast(t('profile.invite.success', { username, node: chosen.name }), 'success')
       onClose()
     } catch (caught) {
@@ -85,16 +77,16 @@ function InviteToNodeContent({ owner, username, onClose }: { owner: string; user
   return (
     <div className={styles.content}>
       <div className={styles.nodes} role="radiogroup" aria-label={t('profile.invite.chooseNode')}>
-        {choices.map((node: NodeSummary) => (
+        {choices.map((node) => (
           <button
-            key={node.id}
+            key={node.slug}
             type="button"
             role="radio"
-            aria-checked={selected === node.id}
-            className={cx(styles.node, selected === node.id && styles.selected)}
-            onClick={() => setSelected(node.id)}
+            aria-checked={selected === node.slug}
+            className={cx(styles.node, selected === node.slug && styles.selected)}
+            onClick={() => setSelected(node.slug)}
           >
-            <NodeIcon name={node.name} color={node.color} logo={node.uploaded_logo} logoDark={node.uploaded_logo_dark} size={32} />
+            <NodeIcon name={node.name} color={node.color} size={32} />
             <span><strong>{node.name}</strong><small>n/{node.slug}</small></span>
           </button>
         ))}

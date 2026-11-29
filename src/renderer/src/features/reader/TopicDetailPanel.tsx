@@ -1,11 +1,10 @@
 import { useTranslation } from 'react-i18next'
-import { Link } from 'react-router'
 import { Avatar } from '../../components/Avatar'
 import { PanelCard } from '../../components/PanelCard'
 import { formatCount, formatRelativeTime } from '../../lib/format'
-import { paths } from '../../lib/routes'
 import { TopicMiniList, toTopicMiniItem } from '../feed/TopicMiniList'
 import { useActiveTopic } from './reader-store'
+import { UserAvatarLink } from '../profile/UserAvatarLink'
 import styles from './TopicDetailPanel.module.css'
 
 /** The topic info pane beside the thread: stats, participants and related topics. */
@@ -62,10 +61,10 @@ export function TopicDetailPanel({ topicId }: { topicId: number }): React.JSX.El
         <PanelCard title={t('reader.panel.participants')}>
           <div className={styles.participants}>
             {participants.slice(0, 30).map((user) => (
-              <Link key={user.id} to={paths.user(user.username)} className={styles.participant} title={`${user.username} · ${user.post_count}`}>
+              <UserAvatarLink key={user.id} username={user.username} className={styles.participant} title={`${user.username} · ${user.post_count}`}>
                 <Avatar template={user.avatar_template} username={user.username} size={32} />
                 {user.post_count > 1 && <span className={styles.count}>{user.post_count}</span>}
-              </Link>
+              </UserAvatarLink>
             ))}
           </div>
         </PanelCard>

@@ -1,49 +1,24 @@
-import type { SearchFilters, SearchOrder, SearchStatus } from './types'
+import type { SearchFilters } from './types'
 
 /** Shorter queries don't search (SEARCH-03). */
 export const MIN_QUERY_LENGTH = 2
 
-export const SEARCH_STATUSES: readonly SearchStatus[] = ['open', 'closed', 'archived', 'noreplies']
-export const SEARCH_ORDERS: readonly SearchOrder[] = ['latest', 'likes', 'views', 'latest_topic']
-
-export const EMPTY_FILTERS: SearchFilters = {
-  nodeSlug: '',
-  tags: '',
-  author: '',
-  after: '',
-  before: '',
-  status: '',
-  order: ''
-}
+export const EMPTY_FILTERS: SearchFilters = { nodeSlug: '', order: '', period: '' }
 
 /** Counts characters, not UTF-16 units, so "测试" is two. */
 export function isSearchable(text: string): boolean {
   return Array.from(text.trim()).length >= MIN_QUERY_LENGTH
 }
 
-/** The filters as Discourse search syntax, e.g. `#vps tags:ai,docker @demo-user`. */
-export function filterSyntax(filters: SearchFilters, withImages = false): string {
-  const parts: string[] = []
-  if (filters.nodeSlug) parts.push(`#${filters.nodeSlug}`)
-  const tags = filters.tags.split(/[,，\s]+/).filter(Boolean)
-  if (tags.length > 0) parts.push(`tags:${tags.join(',')}`)
-  const author = filters.author.trim().replace(/^@/, '')
-  if (author) parts.push(`@${author}`)
-  if (filters.after) parts.push(`after:${filters.after}`)
-  if (filters.before) parts.push(`before:${filters.before}`)
-  if (filters.status) parts.push(`status:${filters.status}`)
-  if (filters.order) parts.push(`order:${filters.order}`)
-  if (withImages) parts.push('with:images')
-  return parts.join(' ')
-}
+export interface PostQuery { q: string; node?: string; sort?: 'new'; since?: number }
 
-/** What goes to the API: the user's text followed by the filter syntax. */
-export function composeQuery(text: string, filters: SearchFilters, withImages: boolean): string {
-  return [text.trim(), filterSyntax(filters, withImages)].filter(Boolean).join(' ')
-}
-
-export function countActiveFilters(filters: SearchFilters): number {
-  return Object.values(filters).filter(Boolean).length
+export function composeQuery(text: string, filters: SearchFilters): PostQuery {
+  const start = new Date()
+  start.setHours(0, 0, 0, 0)
+  if (filters.period === 'week') start.setDate(start.getDate() - (start.getDay() + 6) % 7)
+  if (filters.period === 'month') start.setDate(1)
+  return { q: text.trim(), node: filters.nodeSlug || undefined, sort: filters.order || undefined,
+    since: filters.period ? start.getTime() : undefined }
 }
 
 /** Words to highlight: the typed text minus any syntax the user wrote by hand. */

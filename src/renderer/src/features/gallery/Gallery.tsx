@@ -129,10 +129,10 @@ export function Gallery(): React.JSX.Element {
 
       <Section title="投票条">
         <div className={styles.row}>
-          <VoteRail score={128} count={140} direction="none" canVoteUp canVoteDown onVote={() => undefined} />
-          <VoteRail score={42} count={50} direction="up" canVoteUp canVoteDown onVote={() => undefined} />
-          <VoteRail score={-6} count={9} direction="down" canVoteUp canVoteDown onVote={() => undefined} />
-          <VoteRail score={0} count={0} direction="none" canVoteUp={false} canVoteDown={false} />
+          <VoteRail score={128} direction="none" canVoteUp canVoteDown onVote={() => undefined} />
+          <VoteRail score={42} direction="up" canVoteUp canVoteDown onVote={() => undefined} />
+          <VoteRail score={-6} direction="down" canVoteUp canVoteDown onVote={() => undefined} />
+          <VoteRail score={0} direction="none" canVoteUp={false} canVoteDown={false} />
         </div>
       </Section>
 

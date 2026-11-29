@@ -3,18 +3,24 @@
   flex-direction: column;
   gap: var(--space-4);
   margin: var(--space-4) 0;
-  padding: var(--space-6);
-  border: 1px solid color-mix(in srgb, var(--accent-2) 45%, transparent);
-  border-radius: var(--radius-lg);
-  background: color-mix(in srgb, var(--accent-2) 6%, var(--bg));
+  padding: 0 16px 14px;
+  border: 1px solid var(--divider);
+  border-radius: 16px;
+  overflow: hidden;
+  background: var(--bg);
 }
 
-.card[data-status='closed'] {
+.card[data-status='closed'],
+.card[data-status='cancelled'],
+.card[data-status='failed'] {
   border-color: var(--divider);
   background: var(--surface);
 }
 
 .header {
+  margin-inline: -16px;
+  padding: 14px 16px;
+  background: color-mix(in srgb, #e68f52 12%, var(--bg));
   display: flex;
   align-items: center;
   gap: var(--space-4);
@@ -179,4 +185,47 @@
   font-size: 13px;
   color: var(--text);
   background: var(--bg);
+}
+
+.peopleForm {
+  display: grid;
+  gap: 12px;
+}
+.peopleForm input {
+  border: 1px solid var(--divider);
+  border-radius: var(--radius-sm);
+  padding: 8px;
+  background: var(--bg);
+  color: var(--text);
+  font: inherit;
+}
+.peopleForm [aria-pressed='true'] {
+  color: var(--link);
+  background: var(--selected);
+}
+.peopleList {
+  max-height: 42vh;
+  overflow-y: auto;
+  display: grid;
+}
+.peopleList > div {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+  padding: 8px 0;
+  border-bottom: 1px solid var(--divider);
+}
+.peopleList a {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  color: var(--text);
+  font-weight: 600;
+}
+.peopleList span {
+  color: var(--muted-62);
+}
+.peopleList b {
+  margin-left: auto;
 }

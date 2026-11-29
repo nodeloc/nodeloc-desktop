@@ -1,100 +1,76 @@
-import { session, shell } from 'electron'
-import { constants, generateKeyPairSync, privateDecrypt, randomBytes } from 'node:crypto'
+import { app, session, shell } from 'electron'
+import { createHash, randomBytes } from 'node:crypto'
 import { EventEmitter } from 'node:events'
 import type { AuthCompletion, AuthState } from '@shared/bridge'
-import { APP_PROTOCOL } from '@shared/site'
-import type { Credentials, DiscourseClient } from '../api/client'
+import { APP_PROTOCOL, DESKTOP_SIGN_IN_PROVIDERS } from '@shared/site'
+import type { Credentials, NodeLocClient } from '../api/client'
+import { nativeSiteFetch } from '../api/native-fetch'
 import type { CredentialStore, StoredCredentials } from './credential-store'
 
-export const AUTH_REDIRECT = `${APP_PROTOCOL}://auth_redirect`
-
-const APPLICATION_NAME = 'NodeLoc Desktop'
-
-/**
- * Scopes the desktop client needs. `write` is required for every POST/PUT/DELETE
- * (including MessageBus polling); `one_time_password` lets in-app web pages
- * be signed in later.
- */
-const SCOPES = ['read', 'write', 'message_bus', 'notifications', 'session_info', 'one_time_password']
-
-/** An authorization left unfinished this long is dropped. */
-const PENDING_TTL_MS = 15 * 60_000
+export const AUTH_REDIRECT = `${APP_PROTOCOL}://auth`
+const PENDING_TTL_MS = 10 * 60_000
 
 interface PendingAuthorization {
-  privateKey: string
-  nonce: string
+  verifier: string
   url: string
   createdAt: number
+  exchange?: Promise<AuthCompletion>
 }
 
-interface CurrentUserResponse {
-  current_user?: { username?: string }
+export function isAuthCallback(rawUrl: string): boolean {
+  try {
+    const url = new URL(rawUrl)
+    return url.protocol === `${APP_PROTOCOL}:` && url.host === 'auth' && !url.username && !url.password &&
+      (url.pathname === '' || url.pathname === '/') && !url.hash
+  } catch {
+    return false
+  }
 }
 
-export function isAuthCallback(url: string): boolean {
-  return url.toLowerCase().startsWith(AUTH_REDIRECT)
-}
-
-/**
- * Discourse User API Key sign-in. The site shows its own login and consent
- * page in the system browser, then redirects to `nodeloc://auth_redirect`
- * with the key encrypted to a one-off RSA key pair (OAEP padding: Node no
- * longer allows PKCS#1 v1.5 private decryption).
- */
 export class AuthService extends EventEmitter<{ changed: [AuthState] }> {
   private pending: PendingAuthorization | null = null
   private credentials: StoredCredentials | null
   private expired = false
-  private readonly clientId: string
+  private webSession: Promise<void> = Promise.resolve()
 
   constructor(
     private readonly store: CredentialStore,
     private readonly origin: string,
     private readonly partition: string,
-    private readonly client: () => DiscourseClient
+    private readonly client: () => NodeLocClient
   ) {
     super()
     this.credentials = store.load()
-    this.clientId = store.clientId()
   }
 
-  /** Headers for API calls; none once the key has been rejected. */
   getCredentials(): Credentials | null {
-    if (!this.credentials || this.expired) return null
-    return { userApiKey: this.credentials.userApiKey, clientId: this.clientId }
+    return this.credentials && !this.expired ? { token: this.credentials.token } : null
   }
 
   state(): AuthState {
-    if (this.pending && Date.now() - this.pending.createdAt > PENDING_TTL_MS) this.pending = null
+    if (this.pending && !this.pending.exchange && Date.now() - this.pending.createdAt > PENDING_TTL_MS) this.pending = null
     if (this.pending) return { status: 'pending', username: this.credentials?.username }
     if (!this.credentials) return { status: 'signedOut' }
     return { status: this.expired ? 'expired' : 'signedIn', username: this.credentials.username }
   }
 
-  start(): AuthState {
-    const { privateKey, publicKey } = generateKeyPairSync('rsa', {
-      modulusLength: 2048,
-      publicKeyEncoding: { type: 'spki', format: 'pem' },
-      privateKeyEncoding: { type: 'pkcs8', format: 'pem' }
-    })
-    const nonce = randomBytes(16).toString('hex')
+  start(provider?: unknown): AuthState {
+    const shortcut = DESKTOP_SIGN_IN_PROVIDERS.find(name => name === provider)
+    if (provider !== undefined && !shortcut) throw new Error('Invalid sign-in provider')
+    const path = shortcut ? '/auth/' + shortcut : '/login'
+    const verifier = randomBytes(32).toString('base64url')
     const params = new URLSearchParams({
-      application_name: APPLICATION_NAME,
-      client_id: this.clientId,
-      scopes: SCOPES.join(','),
-      public_key: publicKey,
-      nonce,
-      auth_redirect: AUTH_REDIRECT,
-      padding: 'oaep'
+      app: 'desktop',
+      redirect_uri: AUTH_REDIRECT,
+      code_challenge: createHash('sha256').update(verifier).digest('base64url')
     })
-    const url = `${this.origin}/user-api-key/new?${params.toString()}`
-    this.pending = { privateKey, nonce, url, createdAt: Date.now() }
-    void shell.openExternal(url)
+    this.pending = { verifier, url: `${this.origin}${path}?${params}`, createdAt: Date.now() }
+    this.reopenBrowser()
     return this.emitState()
   }
 
   reopenBrowser(): void {
-    if (this.pending) void shell.openExternal(this.pending.url)
+    if (this.state().status === 'pending' && this.pending) void shell.openExternal(this.pending.url).catch(() => undefined)
   }
 
   cancel(): AuthState {
@@ -103,120 +79,117 @@ export class AuthService extends EventEmitter<{ changed: [AuthState] }> {
   }
 
   async handleCallback(rawUrl: string): Promise<AuthCompletion> {
+    if (this.state().status !== 'pending' || !this.pending) return { ok: false, reason: 'noPending' }
+    if (!isAuthCallback(rawUrl)) return { ok: false, reason: 'invalidCallback' }
+    const query = new URL(rawUrl).searchParams
+    if (query.get('error') === 'cancelled') return { ok: true, state: this.cancel() }
+    const code = query.get('code')
+    if (!code || query.getAll('code').length !== 1) return { ok: false, reason: 'invalidCallback' }
+
     const pending = this.pending
-    if (!pending) return { ok: false, reason: 'noPending' }
-
-    const payload = queryParam(rawUrl, 'payload')
-    if (!payload) return { ok: false, reason: 'invalidCallback' }
-
-    let decoded: { key?: string; nonce?: string }
-    try {
-      const encrypted = Buffer.from(payload.replace(/\s+/g, ''), 'base64')
-      const plain = privateDecrypt(
-        { key: pending.privateKey, padding: constants.RSA_PKCS1_OAEP_PADDING, oaepHash: 'sha1' },
-        encrypted
-      )
-      decoded = JSON.parse(plain.toString('utf8'))
-    } catch (error) {
-      console.error('[auth] could not decrypt the callback payload', error)
-      return { ok: false, reason: 'invalidCallback' }
-    }
-
-    if (decoded.nonce !== pending.nonce) return { ok: false, reason: 'nonceMismatch' }
-    if (!decoded.key) return { ok: false, reason: 'invalidCallback' }
-
-    // Try the key before keeping it, and learn whose it is.
-    const previous = this.credentials
-    const previousExpired = this.expired
-    this.credentials = { userApiKey: decoded.key }
-    this.expired = false
-    const result = await this.client().request<CurrentUserResponse>({ path: '/session/current.json', priority: 'user' })
-
-    if (!result.ok || !result.data?.current_user?.username) {
-      this.credentials = previous
-      this.expired = previousExpired
-      const reason = result.ok || result.error.kind === 'unauthorized' || result.error.kind === 'forbidden' || result.error.kind === 'notFound' ? 'rejected' : 'network'
-      return { ok: false, reason }
-    }
-
-    this.credentials = { userApiKey: decoded.key, username: result.data.current_user.username }
-    this.store.save(this.credentials)
-    this.pending = null
-    return { ok: true, state: this.emitState() }
+    pending.exchange ??= this.exchange(code, pending)
+    return pending.exchange
   }
 
-  /**
-   * A one-time password that signs a browser session in as this account
-   * (`/session/otp/{token}`), so in-app web pages share the sign-in. The
-   * token comes back encrypted to a throwaway key pair. Null when signed out
-   * or refused.
-   */
-  async createOneTimePassword(): Promise<string | null> {
-    if (!this.getCredentials()) return null
-    const { privateKey, publicKey } = generateKeyPairSync('rsa', {
-      modulusLength: 2048,
-      publicKeyEncoding: { type: 'spki', format: 'pem' },
-      privateKeyEncoding: { type: 'pkcs8', format: 'pem' }
-    })
-    const result = await this.client().request<{ redirect_url?: string }>({
-      method: 'POST',
-      path: '/user-api-key/otp',
-      form: [
-        ['public_key', publicKey],
-        ['auth_redirect', AUTH_REDIRECT],
-        ['application_name', APPLICATION_NAME],
-        ['padding', 'oaep']
-      ],
-      priority: 'user'
-    })
-    const encrypted = result.ok && result.data?.redirect_url ? queryParam(result.data.redirect_url, 'oneTimePassword') : undefined
-    if (!encrypted) return null
+  private async exchange(code: string, pending: PendingAuthorization): Promise<AuthCompletion> {
     try {
-      const token = privateDecrypt(
-        { key: privateKey, padding: constants.RSA_PKCS1_OAEP_PADDING, oaepHash: 'sha1' },
-        Buffer.from(encrypted.replace(/\s+/g, ''), 'base64')
-      ).toString('utf8')
-      return /^[0-9a-f]+$/.test(token) ? token : null
-    } catch (error) {
-      console.error('[auth] could not decrypt the one-time password', error)
-      return null
+      const response = await nativeSiteFetch(new URL('/api/v1/auth/app/exchange', this.origin), {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          Accept: 'application/json',
+          'User-Agent': `NodeLocDesktop/${app.getVersion()}`
+        },
+        body: JSON.stringify({ code, code_verifier: pending.verifier, device: 'NodeLoc Desktop' }),
+        signal: AbortSignal.timeout(20_000)
+      })
+      if (!response.ok) return { ok: false, reason: response.status >= 500 ? 'network' : 'rejected' }
+      const data = await response.json() as { token?: string; user?: { username?: string } }
+      if (typeof data.token !== 'string' || !data.token || typeof data.user?.username !== 'string' || !data.user.username) {
+        return { ok: false, reason: 'rejected' }
+      }
+      if (this.pending !== pending) {
+        void this.revoke(data.token)
+        return { ok: false, reason: 'noPending' }
+      }
+      const credentials = { token: data.token, username: data.user.username }
+      this.store.save(credentials)
+      this.credentials = credentials
+      this.expired = false
+      this.pending = null
+      void this.syncWebSession().catch(() => undefined)
+      return { ok: true, state: this.emitState() }
+    } catch {
+      return { ok: false, reason: 'network' }
+    } finally {
+      // A code can be redeemed just once. A new login gets a fresh challenge.
+      if (this.pending === pending) this.cancel()
     }
   }
 
-  /** Called when the server stops recognising the key (Discourse-Logged-Out, invalid_access). */
-  markExpired(): void {
-    if (!this.credentials || this.expired) return
+  markExpired(token: string): void {
+    if (!this.credentials || this.expired || this.credentials.token !== token) return
     this.expired = true
+    this.store.clear()
+    void this.syncWebSession().catch(() => undefined)
     this.emitState()
   }
 
-  /** On launch: confirm the stored key still works, so a revoked key shows up as expired. */
-  async verifyStoredKey(): Promise<void> {
-    if (!this.credentials) return
-    const result = await this.client().request<CurrentUserResponse>({ path: '/session/current.json', priority: 'background' })
-    if (result.ok && result.data?.current_user?.username) {
-      if (result.data.current_user.username !== this.credentials.username) {
-        this.credentials = { ...this.credentials, username: result.data.current_user.username }
-        this.store.save(this.credentials)
-        this.emitState()
-      }
+  async verifyStoredSession(): Promise<void> {
+    const credentials = this.credentials
+    if (!credentials || this.expired) return
+    const result = await this.client().request<{ user?: { username?: string } }>({ path: '/api/v1/me', priority: 'background' })
+    if (this.credentials !== credentials || this.expired) return
+    if (!result.ok) {
+      if (result.error.kind === 'unauthorized') this.markExpired(credentials.token)
       return
     }
-    // Only a definite rejection expires the key; being offline doesn't.
-    if (!result.ok && ['unauthorized', 'forbidden', 'notFound'].includes(result.error.kind)) this.markExpired()
+    const username = result.data?.user?.username
+    if (username && username !== credentials.username) {
+      this.credentials = { ...credentials, username }
+      this.store.save(this.credentials)
+      this.emitState()
+    }
+  }
+
+  /** The backend uses the same token for its Bearer session and its HttpOnly web cookie. */
+  syncWebSession(clearStorage = false): Promise<void> {
+    this.webSession = this.webSession.catch(() => undefined).then(async () => {
+      const web = session.fromPartition(this.partition)
+      if (clearStorage) await web.clearStorageData({ storages: ['cookies', 'localstorage', 'indexdb', 'serviceworkers', 'cachestorage'] })
+      const cookie = { url: this.origin, name: 'nl_session' }
+      const token = this.getCredentials()?.token
+      if (token) {
+        await web.cookies.set({ ...cookie, value: token, path: '/', secure: true, httpOnly: true, sameSite: 'lax' })
+      } else {
+        await web.cookies.remove(cookie.url, cookie.name)
+      }
+    })
+    // Fail closed in the webview when the session cannot be set.
+    return this.webSession
   }
 
   async signOut(): Promise<AuthState> {
-    if (this.credentials && !this.expired) {
-      // Best effort: the local key is forgotten either way.
-      await this.client().request({ method: 'POST', path: '/user-api-key/revoke', priority: 'user' })
-    }
+    const token = this.getCredentials()?.token
     this.credentials = null
     this.expired = false
     this.pending = null
     this.store.clear()
-    await session.fromPartition(this.partition).clearStorageData({ storages: ['cookies', 'localstorage', 'indexdb', 'serviceworkers', 'cachestorage'] })
-    return this.emitState()
+    this.emitState()
+    await Promise.all([this.syncWebSession(true), token ? this.revoke(token) : Promise.resolve()])
+    return this.state()
+  }
+
+  private async revoke(token: string): Promise<void> {
+    try {
+      await nativeSiteFetch(new URL('/api/v1/auth/logout', this.origin), {
+        method: 'POST',
+        headers: { Authorization: `Bearer ${token}`, 'User-Agent': `NodeLocDesktop/${app.getVersion()}` },
+        signal: AbortSignal.timeout(10_000)
+      })
+    } catch {
+      // Locally signing out also works while offline.
+    }
   }
 
   private emitState(): AuthState {
@@ -224,23 +197,4 @@ export class AuthService extends EventEmitter<{ changed: [AuthState] }> {
     this.emit('changed', state)
     return state
   }
-}
-
-/**
- * Reads one query parameter without URLSearchParams, which would turn a
- * literal "+" in the Base64 payload into a space.
- */
-function queryParam(url: string, name: string): string | undefined {
-  const query = url.slice(url.indexOf('?') + 1).replace(/#.*$/, '')
-  for (const part of query.split('&')) {
-    const separator = part.indexOf('=')
-    const key = separator === -1 ? part : part.slice(0, separator)
-    if (key !== name) continue
-    try {
-      return decodeURIComponent(separator === -1 ? '' : part.slice(separator + 1))
-    } catch {
-      return undefined
-    }
-  }
-  return undefined
 }

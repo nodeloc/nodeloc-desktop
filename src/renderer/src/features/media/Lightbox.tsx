@@ -1,4 +1,6 @@
 import { ChevronLeft, ChevronRight, Download, ExternalLink, X, ZoomIn, ZoomOut } from 'lucide-react'
+import { SITE_ORIGIN } from '@shared/site'
+import { isSiteAssetHost } from '@shared/site-attachment'
 import { useCallback, useEffect, useRef, useState, type PointerEvent, type WheelEvent } from 'react'
 import { useTranslation } from 'react-i18next'
 import { IconButton } from '../../components/Button'
@@ -54,6 +56,7 @@ export function Lightbox(): React.JSX.Element | null {
   }, [isOpen, close, step, zoomBy, reset])
 
   if (!isOpen || !image) return null
+  const original = URL.parse(image.src, SITE_ORIGIN)
 
   const onWheel = (event: WheelEvent): void => {
     zoomBy(event.deltaY < 0 ? 1.15 : 1 / 1.15)
@@ -125,9 +128,9 @@ export function Lightbox(): React.JSX.Element | null {
         <IconButton label={t('media.save')} onClick={() => void window.nodeloc.shell.saveFile(image.src)}>
           <Download />
         </IconButton>
-        <IconButton label={t('media.openOriginal')} onClick={() => void window.nodeloc.shell.openExternal(image.src)}>
+        {original && !isSiteAssetHost(original) && <IconButton label={t('media.openOriginal')} onClick={() => void window.nodeloc.shell.openExternal(image.src)}>
           <ExternalLink />
-        </IconButton>
+        </IconButton>}
         <IconButton label={t('common.close')} onClick={close}>
           <X />
         </IconButton>

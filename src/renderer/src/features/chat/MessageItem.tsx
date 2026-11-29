@@ -1,4 +1,5 @@
-import { CircleAlert, Copy, Ellipsis, LinkIcon, Paperclip, Pencil, Reply, Smile, Trash2 } from 'lucide-react'
+import { CircleAlert, Copy, Ellipsis, LinkIcon, Paperclip, Reply, Trash2 } from 'lucide-react'
+import { isSiteAssetHost } from '@shared/site-attachment'
 import { useState, type MouseEvent } from 'react'
 import { useTranslation } from 'react-i18next'
 import { Link } from 'react-router'
@@ -8,14 +9,13 @@ import { DropdownMenu, type MenuItem } from '../../components/DropdownMenu'
 import { showToast } from '../../components/toast-store'
 import { cx } from '../../lib/cx'
 import { absoluteUrl } from '../../lib/discourse'
-import { formatDateTime, formatRelativeTime, parseDate } from '../../lib/format'
-import { paths } from '../../lib/routes'
+import { formatDateTime, parseDate } from '../../lib/format'
+import { parseSiteHref, paths } from '../../lib/routes'
+import { useOpenLink } from '../../lib/open-link'
 import { useCurrentUser } from '../account/use-session'
 import { PostContent } from '../content/PostContent'
-import { emojiUrl, useEmojiIndex } from '../content/use-emoji'
 import { useLightbox, type LightboxImage } from '../media/lightbox-store'
 import { chatUrl, htmlToText, isImageUpload, isSameDay } from './chat-text'
-import { EmojiPicker } from './EmojiPicker'
 import styles from './MessageItem.module.css'
 import type { ChatChannel, ChatMessage, ChatUpload, TimelineMessage } from './types'
 
@@ -24,11 +24,7 @@ const GROUP_WINDOW_MS = 5 * 60 * 1000
 
 export interface MessageActions {
   reply: (message: TimelineMessage) => void
-  openThread: (message: TimelineMessage) => void
-  edit: (message: TimelineMessage) => void
   requestDelete: (message: TimelineMessage) => void
-  restore: (message: TimelineMessage) => void
-  toggleReaction: (message: TimelineMessage, emoji: string) => void
   retry: (stagedId: string) => void
   discard: (stagedId: string) => void
   jumpTo: (messageId: number) => void
@@ -49,8 +45,6 @@ interface MessageItemProps {
 export function MessageItem({ message, previous, channel, inThread, highlighted, unreadDivider, actions }: MessageItemProps): React.JSX.Element {
   const { t, i18n } = useTranslation()
   const me = useCurrentUser()
-  const emoji = useEmojiIndex()
-  const [picker, setPicker] = useState(false)
   const [placement, setPlacement] = useState<'top' | 'bottom'>('top')
 
   const created = parseDate(message.created_at)
@@ -64,15 +58,13 @@ export function MessageItem({ message, previous, channel, inThread, highlighted,
     !unreadDivider &&
     !message.in_reply_to &&
     !previous.deleted_at &&
-    previous.user.id === message.user.id &&
+    previous.user.username === message.user.username &&
     created.getTime() - previousCreated.getTime() < GROUP_WINDOW_MS
 
   const pending = Boolean(message.staged_id)
-  const own = me?.id === message.user.id
-  const staff = Boolean(me?.admin || me?.moderator || me?.staff)
+  const own = message.from_me ?? (me?.username === message.user.username)
+  const canDelete = own || channel.groupOwner || me?.can_moderate_chat
   const deleted = Boolean(message.deleted_at)
-  const reactions = message.reactions ?? []
-  const replyCount = message.thread?.preview?.reply_count ?? 0
   const avatarSize = inThread ? 28 : 36
   const time = created ? new Intl.DateTimeFormat(i18n.language, { hour: '2-digit', minute: '2-digit' }).format(created) : ''
   const fullTime = formatDateTime(message.created_at, i18n.language)
@@ -83,11 +75,10 @@ export function MessageItem({ message, previous, channel, inThread, highlighted,
 
   const menuItems: Array<MenuItem | 'separator'> = [
     { key: 'copy', label: t('chat.message.copyText'), icon: <Copy />, onSelect: () => copy(message.message) },
-    { key: 'link', label: t('chat.message.copyLink'), icon: <LinkIcon />, onSelect: () => copy(chatUrl(channel, message.id)) }
+    { key: 'link', label: t('chat.message.copyLink'), icon: <LinkIcon />, onSelect: () => copy(chatUrl(channel)) }
   ]
-  if (!deleted && (own || staff)) {
+  if (!deleted && !message.event && canDelete) {
     menuItems.push('separator')
-    if (own) menuItems.push({ key: 'edit', label: t('chat.message.edit'), icon: <Pencil />, onSelect: () => actions.edit(message) })
     menuItems.push({ key: 'delete', label: t('chat.message.delete'), icon: <Trash2 />, danger: true, onSelect: () => actions.requestDelete(message) })
   }
 
@@ -142,57 +133,19 @@ export function MessageItem({ message, previous, channel, inThread, highlighted,
               <div className={styles.deleted}>
                 <Trash2 />
                 <span>{t('chat.message.deleted')}</span>
-                {(own || staff) && (
-                  <button type="button" className={styles.linkButton} onClick={() => actions.restore(message)}>
-                    {t('chat.message.restore')}
-                  </button>
-                )}
               </div>
             ) : (
               <>
                 {(message.message || !message.uploads?.length) && (
                   <div className={styles.body}>
-                    <PostContent html={message.cooked} size="reply" />
+                    {message.event ? t('chat.event.' + message.event.type, {
+                      defaultValue: message.message, actor: message.user.username,
+                      users: message.event.users?.map(user => user.username).join(', '), name: message.event.name ?? ''
+                    }) : <PostContent html={message.cooked} size="reply" />}
                     {message.edited && <span className={styles.edited}>({t('chat.message.edited')})</span>}
                   </div>
                 )}
                 {message.uploads && message.uploads.length > 0 && <MessageUploads uploads={message.uploads} />}
-                {reactions.length > 0 && (
-                  <div className={styles.reactions}>
-                    {reactions.map((reaction) => (
-                      <button
-                        key={reaction.emoji}
-                        type="button"
-                        className={cx(styles.reaction, reaction.reacted && styles.reacted)}
-                        aria-pressed={reaction.reacted}
-                        title={t('chat.message.reactedBy', {
-                          users: (reaction.users ?? []).map((user) => user.username).join(', '),
-                          emoji: reaction.emoji
-                        })}
-                        disabled={pending}
-                        onClick={() => actions.toggleReaction(message, reaction.emoji)}
-                      >
-                        <img src={emojiUrl(emoji, reaction.emoji)} alt={reaction.emoji} draggable={false} />
-                        <span>{reaction.count}</span>
-                      </button>
-                    ))}
-                  </div>
-                )}
-                {!inThread && replyCount > 0 && message.thread && (
-                  <button type="button" className={styles.threadChip} onClick={() => actions.openThread(message)}>
-                    <span className={styles.threadAvatars}>
-                      {(message.thread.preview?.participant_users ?? []).slice(0, 3).map((user) => (
-                        <Avatar key={user.id} template={user.avatar_template} username={user.username} size={18} />
-                      ))}
-                    </span>
-                    <span className={styles.threadCount}>{t('chat.message.replies', { count: replyCount })}</span>
-                    {message.thread.preview?.last_reply_created_at && (
-                      <span className={styles.threadTime}>
-                        {formatRelativeTime(message.thread.preview.last_reply_created_at, i18n.language)}
-                      </span>
-                    )}
-                  </button>
-                )}
                 {message.send_state === 'sending' && <div className={styles.sendState}>{t('chat.message.sending')}</div>}
                 {message.send_state === 'failed' && message.staged_id && (
                   <div className={cx(styles.sendState, styles.sendFailed)}>
@@ -211,25 +164,10 @@ export function MessageItem({ message, previous, channel, inThread, highlighted,
           </div>
         </div>
 
-        {!pending && (
-          <div className={cx(styles.toolbar, picker && styles.toolbarOpen)}>
+        {!pending && !message.event && (
+          <div className={styles.toolbar}>
             {!deleted && (
               <>
-                <div className={styles.pickerAnchor}>
-                  <IconButton size="sm" label={t('chat.message.react')} onClick={() => setPicker((open) => !open)}>
-                    <Smile />
-                  </IconButton>
-                  {picker && (
-                    <EmojiPicker
-                      placement={placement}
-                      onSelect={(name) => {
-                        setPicker(false)
-                        actions.toggleReaction(message, name)
-                      }}
-                      onClose={() => setPicker(false)}
-                    />
-                  )}
-                </div>
                 <IconButton size="sm" label={t('chat.message.reply')} onClick={() => actions.reply(message)}>
                   <Reply />
                 </IconButton>
@@ -289,9 +227,15 @@ function ReplyPreview({ reply, onClick }: { reply: NonNullable<ChatMessage['in_r
   )
 }
 
-/** Images as thumbnails that open the lightbox together; other files open in the system. */
+/** Images share a gallery. NodeLoc attachments use the desktop save dialog. */
 function MessageUploads({ uploads }: { uploads: ChatUpload[] }): React.JSX.Element {
   const { t } = useTranslation()
+  const openLink = useOpenLink()
+  const openFile = (href: string) => {
+    const url = parseSiteHref(href)
+    if (url && isSiteAssetHost(url)) void window.nodeloc.shell.saveFile(url.href)
+    else openLink(href)
+  }
   const openLightbox = useLightbox((state) => state.open)
   const images = uploads.filter(isImageUpload)
   const files = uploads.filter((upload) => !isImageUpload(upload))
@@ -327,7 +271,7 @@ function MessageUploads({ uploads }: { uploads: ChatUpload[] }): React.JSX.Eleme
         </div>
       )}
       {files.map((file) => (
-        <button key={file.id} type="button" className={styles.file} onClick={() => void window.nodeloc.shell.openExternal(absoluteUrl(file.url))}>
+        <button key={file.id} type="button" className={styles.file} onClick={() => openFile(file.url)}>
           <Paperclip />
           <span className={styles.fileName}>{file.original_filename ?? t('chat.message.attachment')}</span>
           {file.human_filesize && <span className={styles.fileSize}>{file.human_filesize}</span>}
