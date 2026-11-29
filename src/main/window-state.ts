@@ -1,4 +1,5 @@
-import { app, screen, type BrowserWindow, type Rectangle } from 'electron'
+import { app, screen, type BrowserWindow, type Rectangle, type TitleBarOverlay } from 'electron'
+import type { WindowColors } from '@shared/bridge'
 import { readFileSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 
@@ -9,6 +10,12 @@ export interface WindowState {
 
 const DEFAULT_STATE: WindowState = { bounds: { width: 1360, height: 860 }, maximized: false }
 const SAVE_DELAY_MS = 500
+
+export function titleBarOverlay({ header, symbol }: Pick<WindowColors, 'header' | 'symbol'>): TitleBarOverlay {
+  // At fractional Windows DPI the native button strip can paint one pixel
+  // below the renderer. Let the shell paint the whole row in the user's color.
+  return { color: process.platform === 'win32' ? '#00000000' : header, symbolColor: symbol, height: 40 }
+}
 
 function stateFile(): string {
   return join(app.getPath('userData'), 'window-state.json')

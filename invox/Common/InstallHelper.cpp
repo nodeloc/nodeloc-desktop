@@ -5,10 +5,13 @@
 #include <shlwapi.h>
 #include <atlbase.h>
 #include <shobjidl.h>
+#include <propkey.h>
+#include <propvarutil.h>
 #include <TlHelp32.h>
 
 #pragma comment(lib, "shlwapi.lib")
 #pragma comment(lib, "shell32.lib")
+#pragma comment(lib, "propsys.lib")
 
 CInstallHelper::InstallErrorCode CInstallHelper::PreInstallCheck(const std::wstring& installPath)
 {
@@ -134,146 +137,93 @@ bool CInstallHelper::KillProcess(const std::wstring& processName, DWORD timeoutM
     return bKilled;
 }
 
+namespace
+{
+HRESULT SaveShortcut(const std::wstring& path, const std::wstring& target, bool refreshOnly)
+{
+    const bool exists = PathFileExistsW(path.c_str()) != FALSE;
+    if (refreshOnly && !exists)
+        return S_FALSE;
+
+    CComPtr<IShellLinkW> link;
+    HRESULT hr = link.CoCreateInstance(CLSID_ShellLink);
+    if (FAILED(hr)) return hr;
+    CComQIPtr<IPersistFile> file(link);
+    CComQIPtr<IPropertyStore> properties(link);
+    if (!file || !properties) return E_NOINTERFACE;
+
+    if (exists)
+    {
+        hr = file->Load(path.c_str(), STGM_READWRITE);
+        if (FAILED(hr)) return hr;
+        wchar_t previous[MAX_PATH] = {};
+        hr = link->GetPath(previous, MAX_PATH, nullptr, SLGP_RAWPATH);
+        if (FAILED(hr)) return hr;
+        if (_wcsicmp(previous, target.c_str()) != 0)
+            return HRESULT_FROM_WIN32(ERROR_ALREADY_EXISTS);
+    }
+
+    const std::wstring workDir = target.substr(0, target.find_last_of(L"\\/"));
+    if (FAILED(hr = link->SetPath(target.c_str())) ||
+        FAILED(hr = link->SetWorkingDirectory(workDir.c_str())) ||
+        FAILED(hr = link->SetIconLocation(target.c_str(), 0)))
+        return hr;
+
+    PROPVARIANT value = {};
+    hr = InitPropVariantFromString(APP_USER_MODEL_ID, &value);
+    if (SUCCEEDED(hr)) hr = properties->SetValue(PKEY_AppUserModel_ID, value);
+    PropVariantClear(&value);
+    if (FAILED(hr)) return hr;
+
+    CLSID activator;
+    hr = CLSIDFromString(APP_TOAST_ACTIVATOR_CLSID, &activator);
+    if (SUCCEEDED(hr)) hr = InitPropVariantFromCLSID(activator, &value);
+    if (SUCCEEDED(hr)) hr = properties->SetValue(PKEY_AppUserModel_ToastActivatorCLSID, value);
+    PropVariantClear(&value);
+    if (FAILED(hr)) return hr;
+
+    if (FAILED(hr = properties->Commit()) || FAILED(hr = file->Save(path.c_str(), TRUE)))
+        return hr;
+    SHChangeNotify(exists ? SHCNE_UPDATEITEM : SHCNE_CREATE, SHCNF_PATHW, path.c_str(), nullptr);
+    return S_OK;
+}
+
+HRESULT WriteShortcut(int folderId, const std::wstring& folderName, const std::wstring& name,
+    const std::wstring& target, bool refreshOnly = false)
+{
+    wchar_t folder[MAX_PATH];
+    HRESULT hr = SHGetFolderPathW(nullptr, folderId, nullptr, SHGFP_TYPE_CURRENT, folder);
+    if (FAILED(hr)) return hr;
+    std::wstring path(folder);
+    if (!folderName.empty())
+    {
+        path += L"\\" + folderName;
+        if (!refreshOnly && !CreateDirectoryW(path.c_str(), nullptr))
+        {
+            const DWORD error = GetLastError();
+            if (error != ERROR_ALREADY_EXISTS) return HRESULT_FROM_WIN32(error);
+        }
+    }
+    path += L"\\" + name + L".lnk";
+
+    const HRESULT init = CoInitializeEx(nullptr, COINIT_APARTMENTTHREADED);
+    if (FAILED(init) && init != RPC_E_CHANGED_MODE) return init;
+    hr = SaveShortcut(path, target, refreshOnly);
+    if (SUCCEEDED(init)) CoUninitialize();
+    return hr;
+}
+}
+
 bool CInstallHelper::CreateDesktopShortcut(const std::wstring& targetPath, const std::wstring& shortcutName)
 {
-    // 使用 CoInitializeEx 支持多线程，S_FALSE 表示 COM 已被初始化
-    HRESULT hr = CoInitializeEx(NULL, COINIT_APARTMENTTHREADED);
-    bool bNeedUninit = SUCCEEDED(hr);
-    
-    // 获取桌面路径
-    WCHAR szDesktopPath[MAX_PATH] = { 0 };
-    SHGetFolderPath(NULL, CSIDL_DESKTOP, NULL, 0, szDesktopPath);
-    
-    // 构建快捷方式路径
-    std::wstring shortcutPath = szDesktopPath;
-    shortcutPath += L"\\";
-    shortcutPath += shortcutName;
-    shortcutPath += L".lnk";
-    
-    // 创建快捷方式
-    IShellLink* pShellLink = NULL;
-    hr = CoCreateInstance(CLSID_ShellLink, NULL, CLSCTX_INPROC_SERVER, IID_IShellLink, (void**)&pShellLink);
-    
-    if (SUCCEEDED(hr))
-    {
-        pShellLink->SetPath(targetPath.c_str());
-        
-        // 设置工作目录
-        std::wstring workDir = targetPath;
-        size_t pos = workDir.find_last_of(L"\\");
-        if (pos != std::wstring::npos)
-        {
-            workDir = workDir.substr(0, pos);
-        }
-        pShellLink->SetWorkingDirectory(workDir.c_str());
-        
-        // 保存快捷方式
-        IPersistFile* pPersistFile = NULL;
-        hr = pShellLink->QueryInterface(IID_IPersistFile, (void**)&pPersistFile);
-        
-        if (SUCCEEDED(hr))
-        {
-            hr = pPersistFile->Save(shortcutPath.c_str(), TRUE);
-            pPersistFile->Release();
-        }
-        
-        pShellLink->Release();
-    }
-    
-    // 只有我们自己初始化的 COM 才需要反初始化
-    if (bNeedUninit)
-    {
-        CoUninitialize();
-    }
-    
-    return SUCCEEDED(hr);
+    return WriteShortcut(CSIDL_DESKTOPDIRECTORY, L"", shortcutName, targetPath) == S_OK;
 }
 
 bool CInstallHelper::CreateStartMenuShortcut(const std::wstring& targetPath, const std::wstring& shortcutName, const std::wstring& folderName)
 {
-    // 使用 CoInitializeEx 支持多线程，S_FALSE 表示 COM 已被初始化
-    HRESULT hr = CoInitializeEx(NULL, COINIT_APARTMENTTHREADED);
-    bool bNeedUninit = SUCCEEDED(hr);
-    
-    // 获取开始菜单程序文件夹路径
-    WCHAR szStartMenuPath[MAX_PATH] = { 0 };
-    SHGetFolderPath(NULL, CSIDL_COMMON_PROGRAMS, NULL, 0, szStartMenuPath);
-    
-    // 如果没有管理员权限，使用当前用户的开始菜单
-    if (GetLastError() == ERROR_ACCESS_DENIED)
-    {
-        SHGetFolderPath(NULL, CSIDL_PROGRAMS, NULL, 0, szStartMenuPath);
-    }
-    
-    // 构建快捷方式路径
-    std::wstring shortcutPath = szStartMenuPath;
-    
-    // 如果指定了文件夹名称，创建子文件夹
-    if (!folderName.empty())
-    {
-        shortcutPath += L"\\";
-        shortcutPath += folderName;
-        
-        // 检查目录是否创建成功
-        if (!CreateDirectory(shortcutPath.c_str(), NULL))
-        {
-            DWORD dwError = GetLastError();
-            // ERROR_ALREADY_EXISTS 是正常情况
-            if (dwError != ERROR_ALREADY_EXISTS)
-            {
-                if (bNeedUninit)
-                {
-                    CoUninitialize();
-                }
-                return false;
-            }
-        }
-    }
-    
-    shortcutPath += L"\\";
-    shortcutPath += shortcutName;
-    shortcutPath += L".lnk";
-    
-    // 创建快捷方式
-    IShellLink* pShellLink = NULL;
-    hr = CoCreateInstance(CLSID_ShellLink, NULL, CLSCTX_INPROC_SERVER, IID_IShellLink, (void**)&pShellLink);
-    
-    if (SUCCEEDED(hr))
-    {
-        pShellLink->SetPath(targetPath.c_str());
-        
-        // 设置工作目录
-        std::wstring workDir = targetPath;
-        size_t pos = workDir.find_last_of(L"\\");
-        if (pos != std::wstring::npos)
-        {
-            workDir = workDir.substr(0, pos);
-        }
-        pShellLink->SetWorkingDirectory(workDir.c_str());
-        
-        // 设置图标
-        pShellLink->SetIconLocation(targetPath.c_str(), 0);
-        
-        // 保存快捷方式
-        IPersistFile* pPersistFile = NULL;
-        hr = pShellLink->QueryInterface(IID_IPersistFile, (void**)&pPersistFile);
-        
-        if (SUCCEEDED(hr))
-        {
-            hr = pPersistFile->Save(shortcutPath.c_str(), TRUE);
-            pPersistFile->Release();
-        }
-        
-        pShellLink->Release();
-    }
-    
-    // 只有我们自己初始化的 COM 才需要反初始化
-    if (bNeedUninit)
-    {
-        CoUninitialize();
-    }
-    
-    return SUCCEEDED(hr);
+    // Earlier installers used the shared Programs folder; refresh only an existing link to this installation.
+    WriteShortcut(CSIDL_COMMON_PROGRAMS, folderName, shortcutName, targetPath, true);
+    return WriteShortcut(CSIDL_PROGRAMS, folderName, shortcutName, targetPath) == S_OK;
 }
 
 bool CInstallHelper::WriteUninstallRegistry(const std::wstring& keys,

@@ -24,9 +24,8 @@ import { setMainLanguage } from './strings'
 import { configureMediaEmbeds } from './media-embeds'
 import { isDevelopment } from './environment'
 import { createTray, updateTrayLanguage, type TrayActions } from './tray'
-import { loadWindowState, trackWindowState } from './window-state'
+import { loadWindowState, titleBarOverlay, trackWindowState } from './window-state'
 
-const TITLE_BAR_HEIGHT = 40
 const windowIcon = process.platform === 'win32' ? appIconIco : appIconPng
 
 const rendererDevUrl = isDevelopment ? process.env['ELECTRON_RENDERER_URL'] : undefined
@@ -47,8 +46,11 @@ if (!app.requestSingleInstanceLock()) {
 }
 
 function bootstrap(): void {
-  // Required for toast notifications and taskbar grouping on Windows.
-  app.setAppUserModelId('com.nodeloc.desktop')
+  if (process.platform === 'win32') {
+    app.setAppUserModelId(isDevelopment ? 'com.nodeloc.desktop.dev' : 'com.nodeloc.desktop')
+    // Keep toast activation associated with the same shortcut across upgrades.
+    if (!isDevelopment) app.setToastActivatorCLSID('{FDE8C1F0-175C-4CC6-9612-04EB2191EBE5}')
+  }
   if (isDevelopment) {
     // Development only: keep painting when the window is covered, so automated
     // screenshots over the remote debugging port don't stall.
@@ -186,7 +188,7 @@ function createMainWindow(settings: SettingsStore): BrowserWindow {
     icon: windowIcon,
     backgroundColor: colors.background,
     titleBarStyle: 'hidden',
-    titleBarOverlay: { color: colors.header, symbolColor: colors.symbol, height: TITLE_BAR_HEIGHT },
+    titleBarOverlay: titleBarOverlay(colors),
     webPreferences: appWebPreferences()
   })
   // Explicitly set the runtime icon as well: development runs through
@@ -300,7 +302,7 @@ function createSecondaryWindow(route: string): BrowserWindow {
     icon: windowIcon,
     backgroundColor: colors.background,
     titleBarStyle: 'hidden',
-    titleBarOverlay: { color: colors.header, symbolColor: colors.symbol, height: TITLE_BAR_HEIGHT },
+    titleBarOverlay: titleBarOverlay(colors),
     webPreferences: appWebPreferences()
   })
   window.setIcon(windowIcon)

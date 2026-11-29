@@ -36,6 +36,7 @@ import { isLanguagePreference, isThemeSource, type SettingsStore } from './setti
 import { readSiteView } from './site-views'
 import { strings } from './strings'
 import type { UpdateService } from './update-service'
+import { titleBarOverlay } from './window-state'
 
 export interface IpcDependencies {
   client: NodeLocClient
@@ -193,7 +194,7 @@ export function registerIpc({
     if (!window || window.isDestroyed()) return
     window.setBackgroundColor(background)
     if (process.platform === 'win32' || process.platform === 'linux') {
-      window.setTitleBarOverlay({ color: header, symbolColor: symbol })
+      window.setTitleBarOverlay(titleBarOverlay({ header, symbol }))
     }
   })
 

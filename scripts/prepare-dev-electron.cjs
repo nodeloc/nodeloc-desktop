@@ -19,7 +19,7 @@ for (const path of [sourceExecutable, electronPathFile, icon, editor]) {
 }
 
 const iconHash = createHash('sha256').update(readFileSync(icon)).digest('hex')
-const markerValue = `nodeloc-exe-v2:${iconHash}`
+const markerValue = `nodeloc-exe-v3:${iconHash}`
 if (
   existsSync(executable) &&
   existsSync(marker) &&
@@ -37,7 +37,7 @@ const result = spawnSync(
     icon,
     '--set-version-string',
     'ProductName',
-    'NodeLoc',
+    'NodeLoc Dev',
     '--set-version-string',
     'FileDescription',
     'NodeLoc Desktop',
