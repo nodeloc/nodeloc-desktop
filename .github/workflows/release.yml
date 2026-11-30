@@ -1,0 +1,103 @@
+name: Build desktop release
+
+on: workflow_dispatch
+
+permissions:
+  contents: read
+
+env:
+  NODE_VERSION: 24.19.0
+
+jobs:
+  verify:
+    runs-on: ubuntu-22.04
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: ${{ env.NODE_VERSION }}
+          cache: npm
+      - run: npm ci
+      - run: npm run typecheck
+      - run: xvfb-run --auto-servernum npm run test:composer-v1
+      - run: xvfb-run --auto-servernum npm run test:desk-reader
+
+  build:
+    name: ${{ matrix.platform }} ${{ matrix.arch }}
+    needs: verify
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - platform: Windows
+            arch: x64
+            runner: windows-2022
+            extensions: .exe
+          - platform: Linux
+            arch: x64
+            runner: ubuntu-24.04
+            extensions: .AppImage,.deb
+          - platform: macOS
+            arch: x64
+            runner: macos-15-intel
+            extensions: .dmg
+          - platform: macOS
+            arch: arm64
+            runner: macos-15
+            extensions: .dmg
+    runs-on: ${{ matrix.runner }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: ${{ env.NODE_VERSION }}
+          cache: npm
+      - run: npm ci
+      - name: Locate Invox build tools
+        if: matrix.platform == 'Windows'
+        shell: pwsh
+        run: |
+          $vswhere = Join-Path ${env:ProgramFiles(x86)} 'Microsoft Visual Studio/Installer/vswhere.exe'
+          $msbuild = & $vswhere -latest -requires Microsoft.Component.MSBuild Microsoft.VisualStudio.Component.VC.ATL -find 'MSBuild\Current\Bin\MSBuild.exe' | Select-Object -First 1
+          if (!$msbuild) { throw 'MSBuild with the VS 2022 ATL component was not found.' }
+          "MSBUILD_EXE_PATH=$msbuild" >> $env:GITHUB_ENV
+      - name: Build Windows installer
+        if: matrix.platform == 'Windows'
+        run: npm run package:invox
+      - name: Build Linux packages
+        if: matrix.platform == 'Linux'
+        run: npm run package:linux
+      - name: Build macOS disk image
+        if: matrix.platform == 'macOS'
+        run: npm run package:mac -- --${{ matrix.arch }}
+      - name: Validate and checksum packages
+        shell: pwsh
+        env:
+          PACKAGE_EXTENSIONS: ${{ matrix.extensions }}
+        run: |
+          $version = node -p "require('./package.json').version"
+          $release = "release/$version"
+          $staging = 'release/assets'
+          New-Item -ItemType Directory -Path $staging | Out-Null
+          foreach ($extension in $env:PACKAGE_EXTENSIONS.Split(',')) {
+            $packages = @(Get-ChildItem -LiteralPath $release -File | Where-Object { $_.Extension -ceq $extension })
+            if ($packages.Count -ne 1 -or $packages[0].Length -eq 0) { throw "Expected one non-empty $extension in $release." }
+            $package = $packages[0]
+            if ($extension -eq '.dmg') {
+              & hdiutil verify $package.FullName
+              if ($LASTEXITCODE -ne 0) { throw 'Disk image verification failed.' }
+            }
+            $hash = (Get-FileHash -LiteralPath $package.FullName -Algorithm SHA256).Hash.ToLowerInvariant()
+            "$hash  $($package.Name)" | Set-Content -LiteralPath "$staging/$($package.Name).sha256" -Encoding ascii
+            Copy-Item -LiteralPath $package.FullName -Destination $staging
+          }
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: NodeLoc-${{ matrix.platform }}-${{ matrix.arch }}
+          path: release/assets/
+          if-no-files-found: error
+          compression-level: 0
