@@ -1,5 +1,6 @@
 ﻿#include "StdAfx.h"
 #include "InstallerWnd.h"
+#include "UpdateDirectory.h"
 #include "resource.h"
 #include "..\Common\Config.h"
 #include "..\Common\InstallHelper.h"
@@ -8,18 +9,53 @@
 #include "..\Common\Logger.h"
 #include <shlobj.h>
 #include <shellapi.h>
+#include <tlhelp32.h>
+#include <memory>
 
 #define WM_INSTALL_PROGRESS (WM_USER + 100)
 #define WM_INSTALL_COMPLETE (WM_USER + 101)
 
-static bool DesktopShortcutExists()
+static bool HasInstallationFiles(const std::wstring& directory)
 {
-    WCHAR desktopPath[MAX_PATH] = { 0 };
-    if (FAILED(::SHGetFolderPathW(NULL, CSIDL_DESKTOPDIRECTORY, NULL, SHGFP_TYPE_CURRENT, desktopPath)))
+    const DWORD directoryAttributes = GetFileAttributesW(directory.c_str());
+    if (directoryAttributes == INVALID_FILE_ATTRIBUTES || !(directoryAttributes & FILE_ATTRIBUTE_DIRECTORY) ||
+        (directoryAttributes & FILE_ATTRIBUTE_REPARSE_POINT))
         return false;
-    if (!::PathAppendW(desktopPath, APP_PRODUCT_NAME L".lnk"))
-        return false;
-    return ::PathFileExistsW(desktopPath) == TRUE;
+    for (const wchar_t* file : {APP_EXE_NAME, APP_UNINSTALL_NAME, L"resources\\app.asar"})
+    {
+        const DWORD attributes = GetFileAttributesW((directory + L"\\" + file).c_str());
+        if (attributes == INVALID_FILE_ATTRIBUTES || (attributes & (FILE_ATTRIBUTE_DIRECTORY | FILE_ATTRIBUTE_REPARSE_POINT)))
+            return false;
+    }
+    return true;
+}
+
+static bool IsInstallationRunning(const std::wstring& executablePath)
+{
+    HANDLE snapshot = CreateToolhelp32Snapshot(TH32CS_SNAPPROCESS, 0);
+    if (snapshot == INVALID_HANDLE_VALUE)
+        return true;
+
+    PROCESSENTRY32W entry = {};
+    entry.dwSize = sizeof(entry);
+    bool running = false;
+    for (BOOL found = Process32FirstW(snapshot, &entry); found; found = Process32NextW(snapshot, &entry))
+    {
+        if (_wcsicmp(entry.szExeFile, APP_EXE_NAME) != 0)
+            continue;
+        HANDLE process = OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, FALSE, entry.th32ProcessID);
+        if (process == nullptr)
+            continue;
+
+        WCHAR path[MAX_PATH] = {};
+        DWORD length = ARRAYSIZE(path);
+        running = QueryFullProcessImageNameW(process, 0, path, &length) && _wcsicmp(path, executablePath.c_str()) == 0;
+        CloseHandle(process);
+        if (running)
+            break;
+    }
+    CloseHandle(snapshot);
+    return running;
 }
 
 CInstallerWnd::CInstallerWnd(bool updateMode, const std::wstring& installPath)
@@ -148,9 +184,7 @@ void CInstallerWnd::InitWindow()
     
     if (m_pDesktopCheck)
     {
-        // An update preserves whether the existing installation had a desktop
-        // shortcut; the regular installer keeps its current default.
-        m_pDesktopCheck->Selected(m_bUpdateMode ? DesktopShortcutExists() : true);
+        m_pDesktopCheck->Selected(true);
     }
 
     if (m_bUpdateMode)
@@ -159,6 +193,8 @@ void CInstallerWnd::InitWindow()
         SwitchToPage(3);
         m_bInstalling = true;
         m_hInstallThread = CreateThread(NULL, 0, InstallThreadProc, this, 0, NULL);
+        if (m_hInstallThread == NULL)
+            ::PostMessage(m_hWnd, WM_INSTALL_COMPLETE, FALSE, 0);
     }
     else
     {
@@ -198,6 +234,8 @@ void CInstallerWnd::Notify(TNotifyUI& msg)
         
         if (strName == _T("closebtn"))
         {
+            if (m_bUpdateMode && m_bInstalling)
+                return;
             if (m_bInstalling)
             {
                 if(MSGID_OK == CMsgWnd::Confirm(m_hWnd, L"msgbox_confirm_exit_message"))
@@ -315,6 +353,8 @@ LRESULT CInstallerWnd::OnDestroy(UINT /*uMsg*/, WPARAM /*wParam*/, LPARAM /*lPar
 
 LRESULT CInstallerWnd::HandleMessage(UINT uMsg, WPARAM wParam, LPARAM lParam)
 {
+    if (uMsg == WM_CLOSE && m_bUpdateMode && m_bInstalling)
+        return 0;
     if (uMsg == WM_INSTALL_PROGRESS)
     {
         int percent = (int)wParam;
@@ -335,6 +375,7 @@ LRESULT CInstallerWnd::HandleMessage(UINT uMsg, WPARAM wParam, LPARAM lParam)
     }
     else if (uMsg == WM_INSTALL_COMPLETE)
     {
+        m_bInstalling = false;
         bool success = (bool)wParam;
         
         if (success)
@@ -356,7 +397,6 @@ LRESULT CInstallerWnd::HandleMessage(UINT uMsg, WPARAM wParam, LPARAM lParam)
             ::DestroyWindow(m_hWnd);
         }
         
-        m_bInstalling = false;
         return 0;
     }
     
@@ -474,12 +514,28 @@ DWORD WINAPI CInstallerWnd::InstallThreadProc(LPVOID lpParam)
 void CInstallerWnd::DoInstall()
 {
     bool success = false;
+    std::unique_ptr<UpdateDirectory> updateDirectory;
     
     try
     {
         // 初始化日志
-        std::wstring logPath = m_strInstallPath + L"\\install.log";
-        CLogger::GetInstance()->SetLogFile(logPath);
+        if (m_bUpdateMode)
+        {
+            WCHAR tempPath[MAX_PATH] = {};
+            const DWORD length = GetTempPathW(ARRAYSIZE(tempPath), tempPath);
+            if (length > 0 && length < ARRAYSIZE(tempPath))
+                CLogger::GetInstance()->SetLogFile(std::wstring(tempPath) + L"NodeLoc-update-install.log");
+            if (!HasInstallationFiles(m_strInstallPath))
+            {
+                CLogger::GetInstance()->LogError(L"The update destination is not an existing NodeLoc installation");
+                ::PostMessage(m_hWnd, WM_INSTALL_COMPLETE, FALSE, 0);
+                return;
+            }
+        }
+        else
+        {
+            CLogger::GetInstance()->SetLogFile(m_strInstallPath + L"\\install.log");
+        }
         CLogger::GetInstance()->LogInfo(L"========== Installation Started ==========");
         CLogger::GetInstance()->LogFormat(LOG_INFO, L"Install Path: %s", m_strInstallPath.c_str());
         
@@ -487,45 +543,29 @@ void CInstallerWnd::DoInstall()
         UpdateProgress(0, L"progress_preparing");
         
         // 检查目标程序是否正在运行
-        if (CInstallHelper::IsProcessRunning(APP_EXE_NAME))
+        if (!m_bUpdateMode && CInstallHelper::IsProcessRunning(APP_EXE_NAME))
         {
             CLogger::GetInstance()->LogWarning(L"Target application is already running");
-            if (m_bUpdateMode)
+            if (MSGID_CANCEL == CMsgWnd::Confirm(m_hWnd, L"progress_app_running_confirm"))
             {
-                for (int attempt = 0; attempt < 60 && CInstallHelper::IsProcessRunning(APP_EXE_NAME); ++attempt)
-                {
-                    Sleep(250);
-                }
-                if (CInstallHelper::IsProcessRunning(APP_EXE_NAME) && !CInstallHelper::KillProcess(APP_EXE_NAME, 5000))
-                {
-                    CLogger::GetInstance()->LogError(L"Failed to close application for update");
-                    ::PostMessage(m_hWnd, WM_INSTALL_COMPLETE, FALSE, 0);
-                    return;
-                }
+                CLogger::GetInstance()->LogError(L"User cancelled installation due to running application");
+                ::PostMessage(m_hWnd, WM_INSTALL_COMPLETE, FALSE, 0);
+                return;
             }
-            else
+            if (!CInstallHelper::KillProcess(APP_EXE_NAME, 5000))
             {
-                if(MSGID_CANCEL == CMsgWnd::Confirm(m_hWnd, L"progress_app_running_confirm"))
-                {
-                    CLogger::GetInstance()->LogError(L"User cancelled installation due to running application");
-                    ::PostMessage(m_hWnd, WM_INSTALL_COMPLETE, FALSE, 0);
-                    return;
-                }
-                if (!CInstallHelper::KillProcess(APP_EXE_NAME, 5000))
-                {
-                    CLogger::GetInstance()->LogError(L"Failed to close application");
-                    UpdateProgress(0, L"progress_app_running");
-                    Sleep(3000);
-                    ::PostMessage(m_hWnd, WM_INSTALL_COMPLETE, FALSE, 0);
-                    return;
-                }
+                CLogger::GetInstance()->LogError(L"Failed to close application");
+                UpdateProgress(0, L"progress_app_running");
+                Sleep(3000);
+                ::PostMessage(m_hWnd, WM_INSTALL_COMPLETE, FALSE, 0);
+                return;
             }
             CLogger::GetInstance()->LogWarning(L"Application closed successfully");
         }
         
         // 检测是否已安装
         std::wstring uninstallerPath;
-        if (IsApplicationInstalled(uninstallerPath))
+        if (!m_bUpdateMode && IsApplicationInstalled(uninstallerPath))
         {
             CLogger::GetInstance()->LogFormat(LOG_INFO, L"Existing installation found");
             
@@ -698,7 +738,7 @@ void CInstallerWnd::DoInstall()
         Sleep(300);
 #endif    // _DEBUG
 
-        C7zExtractor *extractor = new C7zExtractor(str7zDllPath);
+        std::unique_ptr<C7zExtractor> extractor(new C7zExtractor(str7zDllPath));
         extractor->SetProgressCallback(OnExtractProgress, this);
 
         // 打开压缩包
@@ -707,6 +747,7 @@ void CInstallerWnd::DoInstall()
             CLogger::GetInstance()->LogError(L"Failed to open archive");
             UpdateProgress(0, L"progress_open_archive_failed");
             Sleep(2000);
+            extractor.reset();
             RollbackInstallation();
             ::PostMessage(m_hWnd, WM_INSTALL_COMPLETE, FALSE, 0);
             return;
@@ -722,20 +763,31 @@ void CInstallerWnd::DoInstall()
             UpdateProgress(0, L"progress_disk_full");
             CLogger::GetInstance()->LogError(L"Disk full");
             Sleep(3000);
-            extractor->Close();
+            extractor.reset();
+            RollbackInstallation();
             ::PostMessage(m_hWnd, WM_INSTALL_COMPLETE, FALSE, 0);
             return;
         }
         
         // 创建安装目录
         UpdateProgress(5, L"progress_creating_install_dir");
-        HRESULT hrInstallDir = SHCreateDirectoryEx(NULL, m_strInstallPath.c_str(), NULL);
-        if (FAILED(hrInstallDir) && hrInstallDir != HRESULT_FROM_WIN32(ERROR_ALREADY_EXISTS))
+        bool directoryReady = false;
+        if (m_bUpdateMode)
         {
-            CLogger::GetInstance()->LogFormat(LOG_ERROR, L"Failed to create install directory: 0x%08X", hrInstallDir);
+            updateDirectory.reset(new UpdateDirectory());
+            directoryReady = updateDirectory->Create(m_strInstallPath);
+        }
+        else
+        {
+            const HRESULT result = SHCreateDirectoryEx(NULL, m_strInstallPath.c_str(), NULL);
+            directoryReady = SUCCEEDED(result) || result == HRESULT_FROM_WIN32(ERROR_ALREADY_EXISTS);
+        }
+        if (!directoryReady)
+        {
+            CLogger::GetInstance()->LogError(L"Failed to create install directory");
             UpdateProgress(0, L"progress_create_install_dir_failed");
             Sleep(3000);
-            delete extractor;
+            extractor.reset();
             RollbackInstallation();
             ::PostMessage(m_hWnd, WM_INSTALL_COMPLETE, FALSE, 0);
             return;
@@ -749,7 +801,7 @@ void CInstallerWnd::DoInstall()
         if (!m_bInstalling)
         {
             CLogger::GetInstance()->LogWarning(L"Installation aborted by user");
-            delete extractor;
+            extractor.reset();
             RollbackInstallation();
             ::PostMessage(m_hWnd, WM_INSTALL_COMPLETE, FALSE, 0);
             return;
@@ -757,19 +809,21 @@ void CInstallerWnd::DoInstall()
         
         // 解压文件
         UpdateProgress(10, L"progress_extracting_files");
-        if (!extractor->Extract(m_strInstallPath))
+        const std::wstring& extractionPath = updateDirectory ? updateDirectory->StagingPath() : m_strInstallPath;
+        if (!extractor->Extract(extractionPath))
         {
             CLogger::GetInstance()->LogError(L"Failed to extract files");
             UpdateProgress(0, L"progress_extract_files_failed");
             Sleep(3000);
-            delete extractor;
+            extractor.reset();
+            updateDirectory.reset();
             RollbackInstallation();
             ::PostMessage(m_hWnd, WM_INSTALL_COMPLETE, FALSE, 0);
             return;
         }
         
         // 关闭压缩包
-        delete extractor;
+        extractor.reset();
         
         m_currentStep = STEP_FILES_EXTRACTED;
         CLogger::GetInstance()->LogInfo(L"Files extracted successfully");
@@ -786,23 +840,63 @@ void CInstallerWnd::DoInstall()
         }
         
         std::wstring exePath = m_strInstallPath + L"\\" + APP_EXE_NAME;
-        
+
+        if (updateDirectory)
+        {
+            if (!HasInstallationFiles(updateDirectory->StagingPath()))
+            {
+                CLogger::GetInstance()->LogError(L"The staged update does not contain the NodeLoc application");
+                updateDirectory.reset();
+                RollbackInstallation();
+                ::PostMessage(m_hWnd, WM_INSTALL_COMPLETE, FALSE, 0);
+                return;
+            }
+
+            for (int attempt = 0; attempt < 60 && IsInstallationRunning(exePath); ++attempt)
+                Sleep(250);
+            if (IsInstallationRunning(exePath))
+            {
+                CLogger::GetInstance()->LogError(L"NodeLoc did not exit before update activation");
+                UpdateProgress(0, L"progress_app_running");
+                Sleep(3000);
+                updateDirectory.reset();
+                RollbackInstallation();
+                ::PostMessage(m_hWnd, WM_INSTALL_COMPLETE, FALSE, 0);
+                return;
+            }
+
+            if (!updateDirectory->Activate())
+            {
+                CLogger::GetInstance()->LogFormat(LOG_ERROR, L"Failed to activate update: error %lu", GetLastError());
+                if (updateDirectory->HasUnrestoredBackup())
+                    CLogger::GetInstance()->LogFormat(LOG_ERROR, L"Previous installation kept at %s", updateDirectory->BackupPath().c_str());
+                updateDirectory.reset();
+                RollbackInstallation();
+                ::PostMessage(m_hWnd, WM_INSTALL_COMPLETE, FALSE, 0);
+                return;
+            }
+            updateDirectory.reset();
+        }
+
         // 创建开始菜单快捷方式（始终创建，用于 Windows 搜索）
-        UpdateProgress(83, L"progress_creating_start_menu");
-        if (CInstallHelper::CreateStartMenuShortcut(exePath, APP_PRODUCT_NAME))
+        if (!m_bUpdateMode)
         {
-            m_currentStep = STEP_START_MENU_CREATED;
-            m_startMenuCreated = true;
-            CLogger::GetInstance()->LogInfo(L"Start menu shortcut created successfully");
+            UpdateProgress(83, L"progress_creating_start_menu");
+            if (CInstallHelper::CreateStartMenuShortcut(exePath, APP_PRODUCT_NAME))
+            {
+                m_currentStep = STEP_START_MENU_CREATED;
+                m_startMenuCreated = true;
+                CLogger::GetInstance()->LogInfo(L"Start menu shortcut created successfully");
+            }
+            else
+            {
+                CLogger::GetInstance()->LogWarning(L"Failed to create start menu shortcut");
+            }
+            Sleep(300);
         }
-        else
-        {
-            CLogger::GetInstance()->LogWarning(L"Failed to create start menu shortcut");
-        }
-        Sleep(300);
-        
+
         // 创建桌面快捷方式（可选）
-        if (m_pDesktopCheck && m_pDesktopCheck->IsSelected())
+        if (!m_bUpdateMode && m_pDesktopCheck && m_pDesktopCheck->IsSelected())
         {
             UpdateProgress(86, L"progress_creating_desktop_shortcut");
             if (CInstallHelper::CreateDesktopShortcut(exePath, APP_PRODUCT_NAME))
@@ -874,7 +968,7 @@ void CInstallerWnd::RollbackInstallation()
     // 根据当前步骤逆序清理
     
     // 删除注册表
-    if (m_registryWritten)
+    if (!m_bUpdateMode && m_registryWritten)
     {
         CLogger::GetInstance()->LogInfo(L"Cleaning up registry...");
         CInstallHelper::RemoveUninstallRegistry(APP_REGISTRY_KEYS);
@@ -895,7 +989,7 @@ void CInstallerWnd::RollbackInstallation()
     }
     
     // 删除安装文件
-    if (m_currentStep >= STEP_FILES_EXTRACTED)
+    if (!m_bUpdateMode && m_currentStep >= STEP_FILES_EXTRACTED)
     {
         CLogger::GetInstance()->LogInfo(L"Cleaning up installation files...");
         CInstallHelper::RemoveDirectory(m_strInstallPath);

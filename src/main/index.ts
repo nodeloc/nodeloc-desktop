@@ -21,10 +21,10 @@ import { HIDDEN_START_ARG, openExternalSafely, registerIpc } from './ipc'
 import { NotificationStream } from './realtime/message-bus'
 import { NotificationService } from './realtime/notification-service'
 import { SettingsStore } from './settings'
-import { UpdateService } from './update-service'
+import { createDesktopUpdates } from './desktop-updates'
 import { setMainLanguage } from './strings'
 import { configureMediaEmbeds } from './media-embeds'
-import { isDevelopment } from './environment'
+import { isDevelopment, isPackagedBuild } from './environment'
 import { createTray, updateTrayLanguage, type TrayActions } from './tray'
 import { loadWindowState, titleBarOverlay, trackWindowState } from './window-state'
 
@@ -165,7 +165,7 @@ function bootstrap(): void {
       else if (state.status !== 'pending') notifications.stop()
     })
     const cache = new CacheStore()
-    const updates = new UpdateService()
+    const updates = createDesktopUpdates()
     updates.on('state', (state) => sendToAppWindows(IpcChannel.updateState, state))
     let cacheOwner = signedInAuth.state().username
     signedInAuth.on('changed', (state) => {
@@ -199,6 +199,10 @@ function bootstrap(): void {
 
     mainWindow = createMainWindow(settings)
     tray = createTray(trayIcon, trayActions)
+    if (isPackagedBuild) {
+      setTimeout(() => void updates.check(), 5_000).unref()
+      setInterval(() => void updates.check(), 8 * 60 * 60 * 1_000).unref()
+    }
 
     app.on('activate', () => {
       if (mainWindow) showMainWindow()

@@ -1,7 +1,7 @@
 {
   "name": "nodeloc-desktop",
   "productName": "NodeLoc",
-  "version": "0.2.2",
+  "version": "0.2.3",
   "description": "NodeLoc 社区桌面客户端",
   "author": "NodeLoc",
   "license": "MIT",
@@ -15,6 +15,8 @@
     "typecheck:node": "tsc --noEmit -p tsconfig.node.json --composite false",
     "typecheck:web": "tsc --noEmit -p tsconfig.web.json --composite false",
     "typecheck": "npm run typecheck:node && npm run typecheck:web",
+    "test:updates": "node --test tests/run-updates.cjs",
+    "test:updates:ui": "node tests/run-topic-reader.cjs updates",
     "test:media-embeds": "node tests/run-media-embeds.cjs",
     "test:composer-v1": "node tests/run-topic-reader.cjs composer-v1",
     "test:topic-reader": "node tests/run-topic-reader.cjs",

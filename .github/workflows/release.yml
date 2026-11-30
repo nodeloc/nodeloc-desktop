@@ -21,6 +21,8 @@ jobs:
           cache: npm
       - run: npm ci
       - run: npm run typecheck
+      - run: npm run test:updates
+      - run: xvfb-run --auto-servernum npm run test:updates:ui
       - run: xvfb-run --auto-servernum npm run test:composer-v1
       - run: xvfb-run --auto-servernum npm run test:desk-reader
 
@@ -34,19 +36,19 @@ jobs:
           - platform: Windows
             arch: x64
             runner: windows-2022
-            extensions: .exe
+            assets: NodeLoc-Desktop-Setup-{version}.exe
           - platform: Linux
             arch: x64
             runner: ubuntu-24.04
-            extensions: .AppImage,.deb
+            assets: NodeLoc-Desktop-{version}-linux-x86_64.AppImage,NodeLoc-Desktop-{version}-linux-amd64.deb
           - platform: macOS
             arch: x64
             runner: macos-15-intel
-            extensions: .dmg
+            assets: NodeLoc-Desktop-{version}-macOS-x64.dmg,NodeLoc-Desktop-{version}-macOS-x64.zip
           - platform: macOS
             arch: arm64
             runner: macos-15
-            extensions: .dmg
+            assets: NodeLoc-Desktop-{version}-macOS-arm64.dmg,NodeLoc-Desktop-{version}-macOS-arm64.zip
     runs-on: ${{ matrix.runner }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -71,25 +73,31 @@ jobs:
       - name: Build Linux packages
         if: matrix.platform == 'Linux'
         run: npm run package:linux
-      - name: Build macOS disk image
+      - name: Build macOS disk image and archive
         if: matrix.platform == 'macOS'
         run: npm run package:mac -- --${{ matrix.arch }}
       - name: Validate and checksum packages
         shell: pwsh
         env:
-          PACKAGE_EXTENSIONS: ${{ matrix.extensions }}
+          RELEASE_ASSETS: ${{ matrix.assets }}
         run: |
           $version = node -p "require('./package.json').version"
           $release = "release/$version"
           $staging = 'release/assets'
           New-Item -ItemType Directory -Path $staging | Out-Null
-          foreach ($extension in $env:PACKAGE_EXTENSIONS.Split(',')) {
-            $packages = @(Get-ChildItem -LiteralPath $release -File | Where-Object { $_.Extension -ceq $extension })
-            if ($packages.Count -ne 1 -or $packages[0].Length -eq 0) { throw "Expected one non-empty $extension in $release." }
-            $package = $packages[0]
-            if ($extension -eq '.dmg') {
+          foreach ($asset in $env:RELEASE_ASSETS.Split(',')) {
+            $name = $asset.Replace('{version}', $version)
+            $package = Get-Item -LiteralPath (Join-Path $release $name)
+            if ($package.PSIsContainer -or $package.Name -cne $name -or $package.Length -eq 0) {
+              throw "Expected a non-empty release asset named $name."
+            }
+            if ($package.Extension -eq '.dmg') {
               & hdiutil verify $package.FullName
               if ($LASTEXITCODE -ne 0) { throw 'Disk image verification failed.' }
+            }
+            if ($package.Extension -eq '.zip') {
+              & unzip -tq $package.FullName
+              if ($LASTEXITCODE -ne 0) { throw 'ZIP verification failed.' }
             }
             $hash = (Get-FileHash -LiteralPath $package.FullName -Algorithm SHA256).Hash.ToLowerInvariant()
             "$hash  $($package.Name)" | Set-Content -LiteralPath "$staging/$($package.Name).sha256" -Encoding ascii

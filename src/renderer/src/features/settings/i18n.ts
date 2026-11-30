@@ -126,14 +126,24 @@ export default defineMessages({
       version: '版本 {{version}}',
       website: '访问 NodeLoc 网站',
       checkForUpdates: '检查更新',
-      downloadProgress: '更新下载进度 {{progress}}%',
+      retryUpdate: '重试',
+      installUpdate: '退出并安装',
+      openUpdateDownload: '前往下载',
+      couldNotOpenDownload: '无法打开更新下载链接',
+      downloadProgress: '更新下载进度',
+      updateNotifications: {
+        ready: '{{version}} 已下载，可在「设置 → 关于」安装',
+        manual: '{{version}} 已发布，可在「设置 → 关于」下载'
+      },
       updateStatus: {
         idle: '打开应用时会自动检查更新',
         checking: '正在检查更新…',
         upToDate: '当前已是最新版本',
         downloading: '正在下载 {{version}}（{{progress}}%）',
-        installing: '正在安装 {{version}}，NodeLoc 将自动重启…',
-        unavailable: '目前请通过 Windows 安装包更新'
+        ready: '{{version}} 已下载，准备安装',
+        manual: '{{version}} 已发布，请下载安装包更新',
+        installing: '正在安装 {{version}}…',
+        unavailable: '当前运行方式不支持内置更新'
       },
       updateErrors: {
         network: '检查更新失败，请稍后重试',
@@ -270,14 +280,24 @@ export default defineMessages({
       version: 'Version {{version}}',
       website: 'Visit NodeLoc',
       checkForUpdates: 'Check for updates',
-      downloadProgress: 'Update download progress: {{progress}}%',
+      retryUpdate: 'Retry',
+      installUpdate: 'Quit and install',
+      openUpdateDownload: 'Download update',
+      couldNotOpenDownload: 'Could not open the update download link',
+      downloadProgress: 'Update download progress',
+      updateNotifications: {
+        ready: '{{version}} is ready to install in Settings → About',
+        manual: '{{version}} is available to download in Settings → About'
+      },
       updateStatus: {
         idle: 'Updates are checked automatically when NodeLoc opens',
         checking: 'Checking for updates…',
         upToDate: 'You are up to date',
         downloading: 'Downloading {{version}} ({{progress}}%)',
-        installing: 'Installing {{version}}. NodeLoc will restart…',
-        unavailable: 'Update using the Windows installer'
+        ready: '{{version}} is ready to install',
+        manual: '{{version}} is available. Download the installer to update.',
+        installing: 'Installing {{version}}…',
+        unavailable: 'In-app updates are unavailable for this installation'
       },
       updateErrors: {
         network: 'Could not check for updates. Try again later.',

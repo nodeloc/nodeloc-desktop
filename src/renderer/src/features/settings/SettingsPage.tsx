@@ -1,5 +1,5 @@
 import { type AppPreferences, type NotificationSettings, type UpdateState } from '@shared/bridge'
-import { ExternalLink, RefreshCw, Volume2, VolumeX, X } from 'lucide-react'
+import { Download, ExternalLink, RefreshCw, Volume2, VolumeX, X } from 'lucide-react'
 import { SITE_ORIGIN } from '@shared/site'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { useCallback, useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react'
@@ -11,6 +11,7 @@ import { ProfileSettings } from './ProfileSettings'
 import { useTranslation } from 'react-i18next'
 import { Button } from '../../components/Button'
 import { Switch } from '../../components/Switch'
+import { showToast } from '../../components/toast-store'
 import { SignOutDialog } from '../account/SignOutDialog'
 import { ShortcutList } from '../shortcuts/ShortcutHelpDialog'
 import {
@@ -25,6 +26,7 @@ import {
 import { useAuthState } from '../account/use-session'
 import { LanguageSwitcher } from './LanguageSwitcher'
 import { APP_PREFERENCES_KEY } from './preferences'
+import { subscribeToUpdateState } from './update-state'
 import styles from './SettingsPage.module.css'
 
 import { NOTIFICATIONS_KEY } from './preferences'
@@ -252,25 +254,30 @@ function AboutSection(): React.JSX.Element {
   const info = useQuery({ queryKey: ['app-info'], queryFn: () => window.nodeloc.app.getInfo(), staleTime: Infinity })
   const [update, setUpdate] = useState<UpdateState>({ status: 'idle' })
 
-  useEffect(() => {
-    let active = true
-    void window.nodeloc.updates.getState().then((state) => {
-      if (active) setUpdate(state)
-    })
-    const unsubscribe = window.nodeloc.events.onUpdateState(setUpdate)
-    return () => {
-      active = false
-      unsubscribe()
-    }
-  }, [])
+  useEffect(() => subscribeToUpdateState(setUpdate, () => setUpdate({ status: 'error', error: 'network' })), [])
+
+  const updateAction = useMutation({
+    mutationFn: (action: 'check' | 'install') => window.nodeloc.updates[action](),
+    onSuccess: setUpdate,
+    onError: (_error, action) => setUpdate((state) => ({
+      status: 'error',
+      version: state.version,
+      error: action === 'install' ? 'installer' : 'network'
+    }))
+  })
+  const openDownload = useMutation({
+    mutationFn: () => window.nodeloc.updates.openDownload(),
+    onError: () => showToast(t('settings.about.couldNotOpenDownload'), 'danger')
+  })
 
   const busy = update.status === 'checking' || update.status === 'downloading' || update.status === 'installing'
+  const progress = Math.max(0, Math.min(100, Math.round(update.progress ?? 0)))
   const statusKey =
     update.status === 'error'
       ? `settings.about.updateErrors.${update.error ?? 'network'}`
       : `settings.about.updateStatus.${update.status}`
   return (
-    <Section title={t('settings.about.title')}>
+    <div className={styles.section}>
       <div className={styles.account}>
         <span className={styles.accountName}>
           NodeLoc Desktop · {t('settings.about.version', { version: info.data?.version ?? '' })}
@@ -286,25 +293,52 @@ function AboutSection(): React.JSX.Element {
       </div>
       <div className={styles.updateRow}>
         <div className={styles.updateCopy}>
-          <span>{t(statusKey, { version: update.version, progress: update.progress ?? 0 })}</span>
+          <span role="status">{t(statusKey, { version: update.version, progress })}</span>
           {update.status === 'downloading' && (
             <div
               className={styles.updateTrack}
-              aria-label={t('settings.about.downloadProgress', { progress: update.progress ?? 0 })}
+              role="progressbar"
+              aria-label={t('settings.about.downloadProgress')}
+              aria-valuenow={progress}
             >
-              <span style={{ width: `${update.progress ?? 0}%` }} />
+              <span style={{ width: `${progress}%` }} />
             </div>
           )}
         </div>
-        <Button
-          size="sm"
-          disabled={busy || update.status === 'unavailable'}
-          icon={<RefreshCw className={busy ? styles.spinning : undefined} />}
-          onClick={() => void window.nodeloc.updates.check().then(setUpdate)}
-        >
-          {t('settings.about.checkForUpdates')}
-        </Button>
+        <div className={styles.updateActions}>
+          {update.status === 'ready' ? (
+            <Button
+              size="sm"
+              variant="primary"
+              disabled={updateAction.isPending}
+              icon={<Download />}
+              onClick={() => updateAction.mutate('install')}
+            >
+              {t('settings.about.installUpdate')}
+            </Button>
+          ) : (
+            <Button
+              size="sm"
+              disabled={busy || updateAction.isPending || update.status === 'unavailable'}
+              icon={<RefreshCw className={busy ? styles.spinning : undefined} />}
+              onClick={() => updateAction.mutate('check')}
+            >
+              {t(update.status === 'error' ? 'settings.about.retryUpdate' : 'settings.about.checkForUpdates')}
+            </Button>
+          )}
+          {(update.status === 'manual' || (update.status === 'error' && update.version)) && (
+            <Button
+              size="sm"
+              variant={update.status === 'manual' ? 'primary' : 'ghost'}
+              disabled={updateAction.isPending || openDownload.isPending}
+              icon={<ExternalLink />}
+              onClick={() => openDownload.mutate()}
+            >
+              {t('settings.about.openUpdateDownload')}
+            </Button>
+          )}
+        </div>
       </div>
-    </Section>
+    </div>
   )
 }

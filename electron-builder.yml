@@ -44,7 +44,9 @@ linux:
   maintainer: NodeLoc <149086144+nodeloc@users.noreply.github.com>
   syncDesktopName: true
 mac:
-  target: dmg
+  target:
+    - dmg
+    - zip
   artifactName: NodeLoc-Desktop-${version}-macOS-${arch}.${ext}
   icon: resources/icon.png
   category: public.app-category.social-networking

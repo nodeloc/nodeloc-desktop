@@ -178,6 +178,8 @@ export function registerIpc({
 
   handle(IpcChannel.updateGetState, (): UpdateState => updates.state())
   handle(IpcChannel.updateCheck, () => updates.check())
+  handle(IpcChannel.updateInstall, () => updates.install())
+  handle(IpcChannel.updateOpenDownload, () => updates.openDownload())
 
   handle(IpcChannel.themeSetSource, (_event, source) => {
     if (!isThemeSource(source)) return

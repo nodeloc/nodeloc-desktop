@@ -19,6 +19,7 @@ import { useAuthSync } from '../features/account/use-session'
 import { ComposerHost } from '../features/composer/ComposerHost'
 import { Lightbox } from '../features/media/Lightbox'
 import { ReferenceCards } from '../features/content/ReferenceCards'
+import { UpdateNotifications } from '../features/settings/UpdateNotifications'
 import { ShortcutsHost } from '../features/shortcuts/ShortcutsHost'
 import { isPopoutWindow } from '../features/windows/window-mode'
 import { cx } from '../lib/cx'
@@ -242,6 +243,7 @@ export function AppShell({ topicLocation }: { topicLocation?: Location }): React
       <SignInDialog />
         <DeepLinkHandler />
       {!isPopoutWindow && <ChatUnreadSync />}
+      {!isPopoutWindow && <UpdateNotifications />}
       <ShortcutsHost />
       <ToastHost />
       {import.meta.env.DEV && <DevHooks />}

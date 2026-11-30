@@ -3,7 +3,7 @@ const { tmpdir } = require('node:os')
 const { join, resolve } = require('node:path')
 const { spawnSync } = require('node:child_process')
 const suite = process.argv[2] ?? 'topic-reader'
-if (!['topic-reader', 'checkin', 'reactions', 'feed-compact', 'composer-v1', 'desk-panels', 'desk-reader', 'appearance', 'menu-parity', 'review-queue', 'chat-navigation', 'post-references'].includes(suite)) throw new Error('Unknown UI test suite')
+if (!['topic-reader', 'checkin', 'reactions', 'feed-compact', 'composer-v1', 'desk-panels', 'desk-reader', 'appearance', 'menu-parity', 'review-queue', 'chat-navigation', 'post-references', 'updates'].includes(suite)) throw new Error('Unknown UI test suite')
 
 if (!process.versions.electron) {
   const env = { ...process.env }
@@ -21,7 +21,7 @@ const timeout = setTimeout(() => { console.error('Reader tests timed out'); app.
 app.whenReady().then(async () => {
   let window
   try {
-    const renderedStyles = ['topic-reader', 'desk-reader', 'feed-compact', 'appearance', 'menu-parity', 'review-queue', 'chat-navigation', 'post-references'].includes(suite)
+    const renderedStyles = ['topic-reader', 'desk-reader', 'feed-compact', 'appearance', 'menu-parity', 'review-queue', 'chat-navigation', 'post-references', 'updates'].includes(suite)
     const bundle = await build({
       entryPoints: [resolve(`tests/${suite}.browser.tsx`)],
       bundle: true, write: false, format: 'iife', globalName: 'ReaderTests', platform: 'browser',

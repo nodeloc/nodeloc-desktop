@@ -18,7 +18,7 @@ export interface AppInfo {
   themeSource: ThemeSource
 }
 
-export type UpdateStatus = 'idle' | 'checking' | 'upToDate' | 'downloading' | 'installing' | 'error' | 'unavailable'
+export type UpdateStatus = 'idle' | 'checking' | 'upToDate' | 'downloading' | 'ready' | 'manual' | 'installing' | 'error' | 'unavailable'
 
 export interface UpdateState {
   status: UpdateStatus
@@ -151,8 +151,10 @@ export interface NodelocBridge {
   }
   updates: {
     getState(): Promise<UpdateState>
-    /** Checks now; a valid newer release is downloaded and installed automatically. */
+    /** Checks now and starts the background download on supported installations. */
     check(): Promise<UpdateState>
+    install(): Promise<UpdateState>
+    openDownload(): Promise<void>
   }
   theme: {
     setSource(source: ThemeSource): Promise<void>
@@ -229,6 +231,8 @@ export const IpcChannel = {
   appUpdatePreferences: 'app:update-preferences',
   updateGetState: 'update:get-state',
   updateCheck: 'update:check',
+  updateInstall: 'update:install',
+  updateOpenDownload: 'update:open-download',
   themeSetSource: 'theme:set-source',
   themeSetWindowColors: 'theme:set-window-colors',
   openExternal: 'shell:open-external',

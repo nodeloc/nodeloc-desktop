@@ -57,7 +57,9 @@ const bridge: NodelocBridge = {
   },
   updates: {
     getState: () => ipcRenderer.invoke(IpcChannel.updateGetState),
-    check: () => ipcRenderer.invoke(IpcChannel.updateCheck)
+    check: () => ipcRenderer.invoke(IpcChannel.updateCheck),
+    install: () => ipcRenderer.invoke(IpcChannel.updateInstall),
+    openDownload: () => ipcRenderer.invoke(IpcChannel.updateOpenDownload)
   },
   theme: {
     setSource: (source) => ipcRenderer.invoke(IpcChannel.themeSetSource, source),
