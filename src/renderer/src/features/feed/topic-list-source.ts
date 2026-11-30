@@ -6,6 +6,7 @@ export interface TopicListSource {
   key: readonly unknown[]
   path: string
   newestInNodes?: readonly string[]
+  unansweredOnly?: boolean
   query?: Record<string, QueryValue>
 }
 
@@ -14,6 +15,9 @@ export type TopPeriod = (typeof TOP_PERIODS)[number]
 
 export function feedSource(filter: FeedFilter): TopicListSource {
   if (filter === 'bookmarks') return { key: ['feed', filter], path: '/api/v1/saved' }
+  if (filter === 'unanswered') {
+    return { key: ['feed', filter], path: '/api/v1/topics', query: { sort: 'fresh', limit: 50 }, unansweredOnly: true }
+  }
   return { key: ['feed', filter], path: '/api/v1/topics', query: sortQuery(filter) }
 }
 

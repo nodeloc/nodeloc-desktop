@@ -5,6 +5,9 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { useEffect, useRef, useState, type FormEvent } from 'react'
 import { useTranslation } from 'react-i18next'
 import mark from '../../assets/nodeloc-mark.svg'
+import githubMark from '../../assets/brands/github.svg'
+import googleMark from '../../assets/brands/google.svg'
+import telegramMark from '../../assets/brands/telegram.svg'
 import { Button, IconButton } from '../../components/Button'
 import { Dialog } from '../../components/Dialog'
 import { Spinner } from '../../components/Spinner'
@@ -18,11 +21,10 @@ import { AUTH_STATE_KEY, useAuthState } from './use-session'
 
 type FailureReason = Extract<AuthCompletion, { ok: false }>['reason']
 
-/**
- * Sign-in through the site's login page in the system browser. The
- * browser returns via `nodeloc://auth?code=…`; pasting that link is the
- * fallback when the protocol hand-off doesn't happen.
- */
+const providerMarks: Record<DesktopSignInProvider, string> = {
+  github: githubMark, google: googleMark, telegram: telegramMark
+}
+
 export function SignInDialog(): React.JSX.Element {
   const { t } = useTranslation()
   const queryClient = useQueryClient()
@@ -39,6 +41,7 @@ export function SignInDialog(): React.JSX.Element {
   const previousStatus = useRef(auth.status)
 
   const appInfo = useQuery({ queryKey: ['app-info'], queryFn: () => window.nodeloc.app.getInfo(), staleTime: Infinity })
+  const usesTestWindow = appInfo.data?.isPackaged === false
 
   const providers = useQuery({
     queryKey: ['auth-providers'],
@@ -103,6 +106,8 @@ export function SignInDialog(): React.JSX.Element {
 
   const pending = auth.status === 'pending'
   const expired = auth.status === 'expired'
+  const title = pending ? t(usesTestWindow ? 'account.testWindow.waitingTitle' : 'account.waitingTitle')
+    : recovering ? t('account.recoverTitle') : expired ? t('account.expiredTitle') : t('account.signInTitle')
 
   return (
     <Dialog
@@ -110,7 +115,7 @@ export function SignInDialog(): React.JSX.Element {
       onClose={hide}
       bare
       width={420}
-      title={pending ? t('account.waitingTitle') : recovering ? t('account.recoverTitle') : expired ? t('account.expiredTitle') : t('account.signInTitle')}
+      title={title}
     >
       <div className={styles.content}>
         <div className={styles.close}>
@@ -119,26 +124,23 @@ export function SignInDialog(): React.JSX.Element {
           </IconButton>
         </div>
         <img src={mark} width={44} height={44} className={styles.mark} alt="" />
-        <h2>{pending ? t('account.waitingTitle') : recovering ? t('account.recoverTitle') : expired ? t('account.expiredTitle') : t('account.signInTitle')}</h2>
+        <h2>{title}</h2>
         {pending ? (
           <>
             <div className={styles.waiting}>
               <Spinner size={32} />
-              <p>{t('account.waitingIntro')}</p>
+              <p>{t(usesTestWindow ? 'account.testWindow.waitingIntro' : 'account.waitingIntro')}</p>
             </div>
             <div className={styles.row}>
-              <Button icon={<ExternalLink />} onClick={() => void window.nodeloc.auth.reopenBrowser()}>
-                {t('account.reopenBrowser')}
+              <Button icon={<ExternalLink />} onClick={() => void window.nodeloc.auth.reopenBrowser().catch(() => setFailure('network'))}>
+                {t(usesTestWindow ? 'account.testWindow.reopen' : 'account.reopenBrowser')}
               </Button>
               <Button variant="ghost" onClick={() => void cancel()}>
                 {t('account.cancel')}
               </Button>
             </div>
-            <form className={styles.paste} onSubmit={(event) => void complete(event)}>
+            {appInfo.data?.isPackaged && <form className={styles.paste} onSubmit={(event) => void complete(event)}>
               <label htmlFor="auth-callback">{t('account.pasteHint')}</label>
-              {appInfo.data && !appInfo.data.isPackaged && (
-                <p className={styles.hint}>{t('account.devProtocolHint')}</p>
-              )}
               <div className={styles.pasteRow}>
                 <input
                   id="auth-callback"
@@ -152,11 +154,11 @@ export function SignInDialog(): React.JSX.Element {
                   {t('account.complete')}
                 </Button>
               </div>
-            </form>
+            </form>}
           </>
         ) : recovering ? <PasswordRecovery onBack={() => setRecovering(false)} onOpenWeb={() => openSitePage('/login')} /> : (
           <>
-            <p>{expired ? t('account.expiredIntro') : t('account.signInIntro')}</p>
+            <p>{expired ? t('account.expiredIntro') : t(usesTestWindow ? 'account.testWindow.intro' : 'account.signInIntro')}</p>
             <div className={styles.accountLinks}>
               <button type="button" className={styles.forgot} onClick={() => setRecovering(true)}>{t('settings.menu.forgot')}</button>
             </div>
@@ -167,13 +169,14 @@ export function SignInDialog(): React.JSX.Element {
               disabled={busy}
               onClick={() => void start()}
             >
-              {expired ? t('account.signInAgain') : t('account.openBrowser')}
+              {expired ? t('account.signInAgain') : t(usesTestWindow ? 'account.testWindow.open' : 'account.openBrowser')}
             </Button>
             {!!shortcuts.length && <>
               <div className={styles.divider}>{t('account.providerChoice')}</div>
               <div className={styles.providers}>{shortcuts.map(provider =>
                 <button key={provider.name} type="button" disabled={busy} onClick={() => void start(provider.name)}>
-                  <span aria-hidden="true">{provider.label.slice(0, 1)}</span>{provider.label}
+                  <img src={providerMarks[provider.name]} alt="" width={18} height={18} draggable={false} data-brand={provider.name} />
+                  {provider.label}
                 </button>)}</div>
             </>}
             <div className={styles.accountLinks}>

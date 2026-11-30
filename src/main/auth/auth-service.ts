@@ -37,7 +37,8 @@ export class AuthService extends EventEmitter<{ changed: [AuthState] }> {
     private readonly store: CredentialStore,
     private readonly origin: string,
     private readonly partition: string,
-    private readonly client: () => NodeLocClient
+    private readonly client: () => NodeLocClient,
+    private readonly openLogin: (url: string) => void = url => { void shell.openExternal(url).catch(() => undefined) }
   ) {
     super()
     this.credentials = store.load()
@@ -70,7 +71,7 @@ export class AuthService extends EventEmitter<{ changed: [AuthState] }> {
   }
 
   reopenBrowser(): void {
-    if (this.state().status === 'pending' && this.pending) void shell.openExternal(this.pending.url).catch(() => undefined)
+    if (this.state().status === 'pending' && this.pending) this.openLogin(this.pending.url)
   }
 
   cancel(): AuthState {

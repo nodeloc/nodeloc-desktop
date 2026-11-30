@@ -2,6 +2,7 @@ import { useMutation, useQueryClient } from '@tanstack/react-query'
 import { useEffect, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { useLocation, useNavigate } from 'react-router'
+import { ArrowRight, Plus } from 'lucide-react'
 import { apiRequest } from '../../api/client'
 import { useErrorMessage } from '../../api/use-error-message'
 import { Dialog } from '../../components/Dialog'
@@ -9,6 +10,7 @@ import { Button } from '../../components/Button'
 import { showToast } from '../../components/toast-store'
 import { OrderPayment, usePaymentOptions } from './OrderPayment'
 import styles from './DeskAccount.module.css'
+import energy from './EnergyPage.module.css'
 
 export interface TransferTerms {
   min: number
@@ -46,6 +48,7 @@ export function EnergyActions({
   const pricing = usePaymentOptions()
   const policy = pricing.data?.pricing
   const value = Number(amount)
+  const recipientName = to.trim().replace(/^(?:u\/|@)/i, '')
   const fee = Math.ceil((value * (terms?.fee_percent ?? 0)) / 100)
   const refresh = () => {
     void client.invalidateQueries({ queryKey: ['desk-account', username] })
@@ -53,7 +56,7 @@ export function EnergyActions({
   }
   const transfer = useMutation({
     mutationFn: () => {
-      const json = { to: to.trim().replace(/^@/, ''), amount: value, memo: memo.trim() }
+      const json = { to: recipientName, amount: value, memo: memo.trim() }
       const payload = JSON.stringify(json)
       if (payload !== last.current.payload) last.current = { payload, key: crypto.randomUUID() }
       return apiRequest({
@@ -103,17 +106,19 @@ export function EnergyActions({
   const canTransfer =
     !!terms &&
     !locked &&
-    to.trim().length > 0 &&
+    recipientName.length > 0 && recipientName.toLowerCase() !== username.toLowerCase() &&
     Number.isSafeInteger(value) &&
     value >= terms.min &&
     value <= terms.max &&
     value + fee <= balance
   return (
     <>
-      <div className={styles.actions}>
-        <Button onClick={() => open('topup')}>{t('deskAccount.topup')}</Button>
-        {terms && <Button onClick={() => open('transfer')}>{t('deskAccount.transfer')}</Button>}
-      </div>
+      <button className={energy.action} type="button" onClick={() => open('topup')}>
+        <Plus size={16} />{t('deskAccount.topup')}
+      </button>
+      {terms && <button className={energy.action} type="button" onClick={() => open('transfer')}>
+        <ArrowRight size={16} />{t('deskAccount.transfer')}
+      </button>}
       <Dialog
         open={dialog !== null}
         onClose={() => {
@@ -143,7 +148,7 @@ export function EnergyActions({
             {dialog === 'transfer' && (
               <label>
                 {t('deskAccount.recipient')}
-                <input value={to} onChange={(event) => setTo(event.target.value)} required disabled={busy} />
+                <input value={to} onChange={(event) => setTo(event.target.value)} required disabled={busy} maxLength={42} autoComplete="off" spellCheck={false} />
               </label>
             )}
             <label>
@@ -161,6 +166,11 @@ export function EnergyActions({
             </label>
             {dialog === 'transfer' && (
               <>
+                {terms && <div className={energy.presets} role="group" aria-label={t('deskAccount.transferAmount')}>
+                  {[10, 50, 100].filter(n => n >= terms.min && n <= terms.max).map(n => (
+                    <button key={n} type="button" aria-pressed={value === n} disabled={busy} onClick={() => setAmount(String(n))}>{n}</button>
+                  ))}
+                </div>}
                 <label>
                   {t('deskAccount.memo')}
                   <input

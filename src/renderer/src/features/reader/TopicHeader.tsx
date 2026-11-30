@@ -11,7 +11,7 @@ import type { Post, TopicView } from '../../api/types'
 import { Spinner } from '../../components/Spinner'
 import { paths } from '../../lib/routes'
 import { useCategoryIndex } from '../../api/site'
-import { Pin, LockKeyhole, Trophy } from 'lucide-react'
+import { Gift, Pin, LockKeyhole, Trophy } from 'lucide-react'
 import { useAuthState } from '../account/use-session'
 import { useProfile } from '../profile/use-profile'
 import { FollowButton } from '../profile/ProfileHeader'
@@ -78,6 +78,9 @@ export function TopicHeader({
       </div>
 
       <h1 className={styles.title}>
+        {!local.deleted && op.lottery && (
+          <span className={styles.lotteryBadge}><Gift aria-hidden="true" />{t('reader.lottery.title')}</span>
+        )}
         {topic.pinned && <Pin aria-label={t('reader.pinned')} />}
         {topic.closed && <LockKeyhole aria-label={t('reader.closed')} />}
         {topic.is_featured && <Trophy aria-label={t('reader.featured')} />}

@@ -507,7 +507,7 @@ export interface Lottery {
   can_manage: boolean | null
   can_close: boolean
   participants: LotteryParticipant[]
-  winners?: Array<{ username: string; avatar_template: string; level_name: string; prize: string; tickets?: number; joined_at?: string }>
+  winners?: Array<{ username: string; avatar_template: string; level_id?: number; level_name: string; prize: string; tickets?: number; joined_at?: string }>
 }
 
 export interface RedEnvelope {

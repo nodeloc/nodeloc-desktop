@@ -17,7 +17,13 @@ export default defineMessages({
     pasteHint: '浏览器没有自动返回应用？把地址栏或提示中以 nodeloc://auth 开头的链接粘贴到这里：',
     pastePlaceholder: 'nodeloc://auth?code=…',
     complete: '完成登录',
-    devProtocolHint: '开发版默认不注册 nodeloc:// 协议；需要以 NODELOC_REGISTER_PROTOCOL=1 启动，或使用下方的粘贴方式。',
+    testWindow: {
+      intro: '测试版会打开独立窗口，供你登录 NodeLoc。',
+      open: '打开登录窗口',
+      waitingTitle: '等待登录',
+      waitingIntro: '请在测试版的登录窗口中完成登录。',
+      reopen: '返回登录窗口'
+    },
     signedIn: '已登录为 {{username}}',
     expiredTitle: '登录已过期',
     expiredIntro: '本机的登录会话已失效，请重新登录。',
@@ -29,9 +35,9 @@ export default defineMessages({
     myProfile: '我的主页',
     menu: '账户菜单',
     energy: '{{value}} 能量',
-    waiting: '等待浏览器登录…',
+    waiting: '等待登录…',
     errors: {
-      noPending: '没有正在进行的登录，请重新点击“在浏览器中登录”',
+      noPending: '没有正在进行的登录，请重新登录',
       invalidCallback: '回调链接无效，请确认复制了完整链接',
       rejected: '登录码无效或已过期，请重新登录',
       network: '无法连接 NodeLoc，请检查网络后重试'
@@ -61,7 +67,13 @@ export default defineMessages({
     pasteHint: 'Browser didn’t return to the app? Paste the link starting with nodeloc://auth here:',
     pastePlaceholder: 'nodeloc://auth?code=…',
     complete: 'Finish sign-in',
-    devProtocolHint: 'Development builds don’t register nodeloc:// by default; start with NODELOC_REGISTER_PROTOCOL=1 or paste the link below.',
+    testWindow: {
+      intro: 'The test app opens a separate window for signing in to NodeLoc.',
+      open: 'Open sign-in window',
+      waitingTitle: 'Waiting for sign-in',
+      waitingIntro: 'Complete sign-in in the test app’s sign-in window.',
+      reopen: 'Return to sign-in window'
+    },
     signedIn: 'Signed in as {{username}}',
     expiredTitle: 'Session expired',
     expiredIntro: 'Your session has expired. Please sign in again.',
@@ -73,9 +85,9 @@ export default defineMessages({
     myProfile: 'My profile',
     menu: 'Account menu',
     energy: '{{value}} energy',
-    waiting: 'Waiting for browser…',
+    waiting: 'Waiting for sign-in…',
     errors: {
-      noPending: 'No sign-in in progress. Start again with “Sign in with browser”.',
+      noPending: 'No sign-in is in progress. Please sign in again.',
       invalidCallback: 'That link isn’t valid. Make sure you copied all of it.',
       rejected: 'That sign-in code is invalid or has expired. Please sign in again.',
       network: 'Couldn’t reach NodeLoc. Check your connection and try again.'

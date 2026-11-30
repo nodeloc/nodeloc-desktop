@@ -1,6 +1,7 @@
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { createRoot } from 'react-dom/client'
 import { MemoryRouter, Route, Routes, useLocation, useNavigate, type NavigateFunction } from 'react-router'
+import { VirtuosoMockContext } from 'react-virtuoso'
 import { SITE_ORIGIN } from '../src/shared/site'
 import type { ApiRequest } from '../src/shared/api'
 import type { AuthState } from '../src/shared/bridge'
@@ -36,7 +37,7 @@ export async function runTests(): Promise<string[]> {
   check('Search links retain type, scope and sort', route('/search?q=test&type=topics&node=craft&sort=new') === '/search?q=test&sort=new&node=craft&scope=topics')
   const calls: ApiRequest[] = []
   const opened: string[] = []
-  const makeTopic = (id: number) => ({ id, title: 'Topic ' + id, node_slug: 'my-node', node_name: 'My node', author: 'alice', created_at: new Date(2026, 1, id).toISOString(), reply_count: 0 })
+  const makeTopic = (id: number, replies = 0) => ({ id, title: 'Topic ' + id, node_slug: 'my-node', node_name: 'My node', author: 'alice', created_at: new Date(2026, 1, id).toISOString(), reply_count: replies })
   let auth: AuthState = { status: 'signedIn', username: 'alice' }
   const relationship = (slug: string) => ({ slug, name: slug + ' node', color: '00845a', member_count: 3 })
   let finishBobNodes!: () => void
@@ -51,7 +52,13 @@ export async function runTests(): Promise<string[]> {
           const ids = Array.from({ length: 34 }, (_, i) => i + 1).filter(id => id % 2 === (query.node === 'first' ? 1 : 0)).reverse()
           const split = query.cursor ? ids.slice(10) : ids.slice(0, 10)
           data = { topics: split.map(makeTopic), next_cursor: query.cursor ? null : 'more' }
-        } else data = { topics: [makeTopic(query.cursor ? 11 : 12)], next_cursor: query.cursor ? null : 'next' }
+        } else if (query.cursor === 'last') {
+          data = { topics: [makeTopic(10), makeTopic(20, 4)], next_cursor: null }
+        } else if (query.cursor === 'next') {
+          data = { topics: [makeTopic(11), makeTopic(21, 5)], next_cursor: 'last' }
+        } else {
+          data = { topics: [makeTopic(12, 6), { ...makeTopic(22), reply_count: undefined }], next_cursor: 'next' }
+        }
       } else if (request.path === '/api/v1/me/settings') data = { settings: { home_sort: 'fresh', topic_list_load: 'page', feed_view: 'compact' } }
       else if (request.path === '/api/v1/me/nodes') {
         const viewer = auth.username
@@ -94,8 +101,12 @@ export async function runTests(): Promise<string[]> {
   function Screens() {
     go = useNavigate()
     const { search } = useLocation()
+    const home = <VirtuosoMockContext.Provider value={{ viewportHeight: 500, itemHeight: 90 }}>
+      <FeedPage />
+    </VirtuosoMockContext.Provider>
     return <Routes>
-      <Route path="/" element={<FeedPage />} />
+      <Route path="/" element={home} />
+      <Route path="/feed/:filter" element={home} />
       <Route path="/resources" element={<SiteResources />} />
       <Route path="/rail" element={<><NodeRail /><SidebarSection title="Group"><button>Child</button></SidebarSection></>} />
       <Route path="/following/people" element={<FollowingPeoplePage />} />
@@ -111,11 +122,46 @@ export async function runTests(): Promise<string[]> {
     const pager = () => host.querySelector('[aria-label=分页]')!
     const buttons = () => Array.from(pager().querySelectorAll('button'))
     buttons()[1].click()
-    await until('Next uses the server cursor; the last page disables Next', () => pager().querySelector('span')?.textContent === '2' && buttons()[1].disabled)
+    await until('Next uses the server cursor', () => pager().querySelector('span')?.textContent === '2' && !buttons()[1].disabled)
+    buttons()[1].click()
+    await until('The last page disables Next', () => pager().querySelector('span')?.textContent === '3' && buttons()[1].disabled)
     const count = calls.length
+    buttons()[0].click()
+    await until('Previous returns to the cached second page', () => pager().querySelector('span')?.textContent === '2')
     buttons()[0].click()
     await until('Previous returns to the cached first page', () => pager().querySelector('span')?.textContent === '1' && buttons()[0].disabled)
     check('Changing back pages sends no new list request', !calls.slice(count).some(c => c.path === '/api/v1/topics'))
+    const newest = host.querySelector<HTMLAnchorElement>('a[href="/feed/new"]')
+    const unanswered = host.querySelector<HTMLAnchorElement>('a[href="/feed/unanswered"]')
+    const hasTopic = (id: number) => !!host.querySelector(`[data-topic-id="${id}"]`)
+    check('Home links to 最新发布 and 没人回 alongside the existing views',
+      newest?.textContent === '最新发布' && unanswered?.textContent === '没人回' &&
+      newest.parentElement === unanswered.parentElement && !!newest.parentElement?.querySelector('a[href="/feed/latest"]'))
+    host.querySelector<HTMLAnchorElement>('a[href="/feed/latest"]')!.click()
+    await until('Latest replies stays distinct from the publication order', () =>
+      !!host.querySelector('a[href="/feed/latest"][aria-current="page"]') &&
+      calls.some(c => c.path === '/api/v1/topics' && !c.query?.node && !c.query?.sort))
+    host.querySelector<HTMLAnchorElement>('a[href="/feed/new"]')!.click()
+    await until('Latest posts selects the published-order homepage', () =>
+      !!host.querySelector('a[href="/feed/new"][aria-current="page"]') && hasTopic(12))
+    const beforeUnanswered = calls.length
+    host.querySelector<HTMLAnchorElement>('a[href="/feed/unanswered"]')!.click()
+    await until('Unanswered skips a page with only replied and unknown-count topics', () =>
+      !!host.querySelector('a[href="/feed/unanswered"][aria-current="page"]') && hasTopic(11) &&
+      !hasTopic(12) && !hasTopic(21) && !hasTopic(22))
+    const unansweredCalls = () => calls.slice(beforeUnanswered).filter(call => call.path === '/api/v1/topics')
+    check('Unanswered keeps publication ordering while scanning with the returned cursor',
+      unansweredCalls().some(call => call.query?.sort === 'fresh' && !call.query.cursor) &&
+      unansweredCalls().some(call => call.query?.sort === 'fresh' && call.query.cursor === 'next'))
+    buttons()[1].click()
+    await until('The next Unanswered page still contains only topics with zero replies', () =>
+      hasTopic(10) && !hasTopic(20) && buttons()[1].disabled &&
+      unansweredCalls().some(call => call.query?.sort === 'fresh' && call.query.cursor === 'last'))
+    go!('/feed/hot')
+    await until('The hot view keeps the home filters above its time controls', () =>
+      !!host.querySelector('a[href="/feed/hot"][aria-current="page"]') &&
+      !!host.querySelector('a[href="/feed/unanswered"]') &&
+      Array.from(host.querySelectorAll('button[aria-pressed="true"]')).some(button => button.textContent === '本周'))
     go!('/following/people')
     await until('Following people opens real member profiles', () => !!host.querySelector('a[href="/u/river"]'))
     go!('/resources')

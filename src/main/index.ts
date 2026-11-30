@@ -1,4 +1,5 @@
 import { app, BrowserWindow, nativeTheme, powerMonitor, session, type Tray, type WebPreferences } from 'electron'
+import { mkdirSync } from 'node:fs'
 import { join } from 'node:path'
 import { pathToFileURL } from 'node:url'
 import { IpcChannel, type WindowColors } from '@shared/bridge'
@@ -11,6 +12,7 @@ import trayIcon from '../../resources/tray.png?asset&asarUnpack'
 import { NodeLocClient } from './api/client'
 import { RequestScheduler } from './api/scheduler'
 import { AuthService, isAuthCallback } from './auth/auth-service'
+import { DevelopmentSignInWindow } from './auth/development-sign-in-window'
 import { CredentialStore } from './auth/credential-store'
 import { CacheStore } from './cache-store'
 import { InAppBrowser } from './browser-window'
@@ -30,6 +32,15 @@ const windowIcon = process.platform === 'win32' ? appIconIco : appIconPng
 
 const rendererDevUrl = isDevelopment ? process.env['ELECTRON_RENDERER_URL'] : undefined
 const rendererIndex = join(__dirname, '../renderer/index.html')
+
+// Electron keys the single-instance lock and stored sign-in to the profile directory.
+if (isDevelopment && !app.commandLine.hasSwitch('user-data-dir')) {
+  const base = (process.platform === 'win32' && process.env.LOCALAPPDATA) || app.getPath('appData')
+  const devProfile = join(base, 'NodeLoc-Desktop-Dev')
+  mkdirSync(devProfile, { recursive: true })
+  app.setPath('userData', devProfile)
+  app.setPath('sessionData', devProfile)
+}
 
 let mainWindow: BrowserWindow | null = null
 /** Pop-out windows opened through `window:open`. */
@@ -122,7 +133,21 @@ function bootstrap(): void {
     notifications.on('counts', (counts) => sendToAppWindows(IpcChannel.notificationCounts, counts))
 
     const credentialStore = new CredentialStore()
-    const signedInAuth = new AuthService(credentialStore, SITE_ORIGIN, SESSION_PARTITION, () => client)
+    const devLogin = isDevelopment ? new DevelopmentSignInWindow({
+      origin: SITE_ORIGIN,
+      onCallback: url => {
+        showMainWindow()
+        dispatchDeepLink(url)
+      },
+      onCancel: () => auth?.cancel(),
+      onError: () => {
+        auth?.cancel()
+        showMainWindow()
+        mainWindow?.webContents.send(IpcChannel.authError, 'network')
+      }
+    }) : null
+    const signedInAuth = new AuthService(credentialStore, SITE_ORIGIN, SESSION_PARTITION, () => client,
+      devLogin ? url => devLogin.open(url) : undefined)
     auth = signedInAuth
 
     restrictPermissions()
@@ -133,6 +158,7 @@ function bootstrap(): void {
       ensureSiteSession: () => signedInAuth.syncWebSession()
     })
     signedInAuth.on('changed', (state) => {
+      if (state.status !== 'pending') devLogin?.close()
       browser.closeInactiveAccountViews()
       sendToAppWindows(IpcChannel.authChanged, state)
       if (state.status === 'signedIn') void notifications.start(state.username)

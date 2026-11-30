@@ -88,7 +88,9 @@ export async function readLottery(post: Post): Promise<Lottery | null> {
         tickets_count: l.ticket_count, participants_count: l.participant_count, user_tickets: l.my_tickets, is_participating: l.my_tickets > 0,
         can_draw: null, can_manage: null, can_close: false,
         participants: l.participants.map((p) => ({ ...p, avatar_template: p.avatar_url ?? '', is_random: false })),
-        winners: l.prizes.flatMap((p) => p.winners.map((w) => ({ ...w, level_name: p.name, prize: p.prize, avatar_template: w.avatar_url ?? '' }))) }
+        winners: l.prizes.flatMap((p, index) => p.winners.map((w) => ({
+          ...w, level_id: index, level_name: p.name, prize: p.prize, avatar_template: w.avatar_url ?? ''
+        }))) }
   } catch (error) {
     if (isApiErrorKind(error, 'notFound')) return null
     throw error

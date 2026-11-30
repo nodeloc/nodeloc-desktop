@@ -101,12 +101,17 @@ export async function runDeskFeedTests(): Promise<string[]> {
             })
           case '/api/v1/points/transfers':
             return ok({ balance: 6, amount: 5, fee: 1 })
+          case '/api/v1/checkin':
+            return ok({ checked_in_today: true, streak: 3, today_points: 2 })
+          case '/api/v1/points/leaderboard':
+            return ok({ me: { rank: 4 } })
           case '/api/v1/points/summary':
             return ok({
               month: request.query?.month || '2026-11',
               income: 18,
               expense: 6,
               week_income: 4,
+              kinds: [{ kind: 'task_reward', income: 18, expense: 0 }, { kind: 'transfer', income: 0, expense: 6 }],
               active_months: ['2026-11', '2026-10']
             })
           case '/api/v1/points/history':
@@ -114,7 +119,9 @@ export async function runDeskFeedTests(): Promise<string[]> {
               entries: [
                 {
                   id: 4,
-                  kind: 'topic',
+                  no: 'NL-0004',
+                  balance_after: 12,
+                  kind: 'task_reward',
                   amount: 3,
                   memo: 'Points for native topic',
                   ref: { url: '/t/15', label: 'Topic' },
@@ -123,9 +130,20 @@ export async function runDeskFeedTests(): Promise<string[]> {
               ]
             })
           case '/api/v1/me/reputation':
-            return ok({ reputation: 15, tier_name: 'Bronze', progress: 0.25, needed: 45, week: 10 })
+            return ok({ reputation: 15, tier: 0, tier_name: 'Bronze', progress: 0.25, needed: 45, week: 10, pending: 2,
+              tiers: [{ level: 0, name: 'Bronze', threshold: 0 }, { level: 1, name: 'Silver', threshold: 60 }],
+              next: { level: 1, name: 'Silver', threshold: 60 }, sources: [{ source: 'like', total: 15 }] })
+          case '/api/v1/tiers':
+            return ok({ reputation_rules: { like_points: 2, like_pair_daily: 6, like_daily_cap: 40, accept_answerer: 20,
+              accept_asker: 2, featured: 50, task_weekly_cap: 10, voter_min_days: 7, onboarding_wait_days: 3 } })
+          case '/api/v1/me/tasks':
+            return ok({ tasks: [{ key: 'browse', title: 'Read a new topic', period: 'daily', progress: 2,
+              target: 3, energy: 5, reputation: 0, done: false }], week_cap: 10, week_reputation: 0, reputation_eligible: false })
           case '/api/v1/me/reputation/ledger':
-            return ok({ items: [] })
+            return request.query?.before
+              ? ok({ items: [{ id: 11, source: 'accept', title: 'Earlier answer', amount: 5, created_at: '2026-10-31T02:00:00Z' }] })
+              : ok({ items: [{ id: 12, source: 'like', title: 'Recent upvote', status: 'pending', amount: 2,
+                created_at: '2026-11-01T02:00:00Z' }], next: 'older' })
           case '/api/v1/achievements':
             return ok({
               achievements: [
@@ -310,7 +328,7 @@ export async function runDeskFeedTests(): Promise<string[]> {
     )
   const click = (label: string) => {
     const button = Array.from(outer.querySelectorAll('button')).find(
-      (b) => b.textContent === label || b.getAttribute('aria-label') === label
+      (b) => b.textContent?.trim() === label || b.getAttribute('aria-label') === label
     )
     if (!button) throw Error('Cannot find ' + label)
     button.click()
@@ -372,15 +390,14 @@ export async function runDeskFeedTests(): Promise<string[]> {
       calls.some((c) => c.path === '/api/v1/history/restore' && JSON.stringify(c.json) === '{"undo":"undo-history"}')
     )
     render(<DeskAccountPage screen="energy" />)
+    await until(() => !!outer.querySelector('[data-entry="4"] button'))
+    const energyRow = outer.querySelector<HTMLButtonElement>('[data-entry="4"] button')!
+    check('Energy groups transactions by day with collapsible details', energyRow.getAttribute('aria-expanded') === 'false' &&
+      !!energyRow.closest('section')?.querySelector('h2'))
+    energyRow.click()
     await until(() => !!outer.querySelector('a[href="/t/15"]'))
-    const sectionHeader = outer.querySelector('header')!
-    const ledgerHeader = outer.querySelector('[data-table="energy"] [aria-hidden="true"]')!
-    check(
-      'Energy matches the 52px desk header and 40px four-column ledger header',
-      sectionHeader.getBoundingClientRect().height === 52 &&
-        ledgerHeader.getBoundingClientRect().height === 40 &&
-        getComputedStyle(ledgerHeader).gridTemplateColumns.split(' ').length === 4
-    )
+    check('An expanded energy transaction shows the reference, balance and transaction number', energyRow.getAttribute('aria-expanded') === 'true' &&
+      !!outer.textContent?.includes('NL-0004') && !!outer.querySelector('a[href="/rank"]'))
     click('deskAccount.transfer')
     await until(() => !!document.querySelector('[role=dialog] input[type=number]'))
     const transferInputs = document.querySelectorAll<HTMLInputElement>('[role=dialog] input')
@@ -414,9 +431,31 @@ export async function runDeskFeedTests(): Promise<string[]> {
         (c) => c.path === '/api/v1/points/history' && c.query?.direction === 'in' && c.query?.month === '2026-10'
       )
     )
-    check('Energy filters the native ledger and opens its referenced topic', true)
+    click('energyPage.groups.reward')
+    await until(() => calls.some(c => c.path === '/api/v1/points/history' &&
+      c.query?.direction === 'in' && c.query?.month === '2026-10' && c.query?.group === 'reward'))
+    check('Energy combines month, direction and type filters and collapses the previous detail', !outer.querySelector('a[href="/t/15"]'))
     render(<DeskAccountPage screen="achievements" />)
     await until(() => outer.textContent?.includes('Second post') === true)
+    await until(() => !!outer.querySelector('button[data-tier="1"]'))
+    outer.querySelector<HTMLButtonElement>('button[data-tier="1"]')!.click()
+    await until(() => !!outer.querySelector('section[data-tier="1"]'))
+    click('reputationHero.back')
+    await until(() => !!outer.querySelector('section[data-tier="0"]'))
+    check('Tier previews return to the signed-in account’s current rank', !!outer.querySelector('button[data-tier="0"][aria-pressed="true"]'))
+    check('Task rings expose actual progress', !!outer.querySelector('[role="progressbar"][aria-valuenow="2"][aria-valuemax="3"]'))
+    await until(() => !!outer.querySelector('#rules'))
+    outer.querySelector<HTMLElement>('#rules summary')!.click()
+    check('Scoring rules expand beside the real source breakdown', outer.querySelector<HTMLDetailsElement>('#rules')!.open)
+    await until(() => !!outer.querySelector('[data-pending="true"]'))
+    click('reputation.ledger')
+    await until(() => !!document.querySelector('[role="dialog"] [data-pending="true"]'))
+    const moreLedger = [...document.querySelectorAll<HTMLButtonElement>('[role="dialog"] button')].find(b => b.textContent === 'nodes.loadMore')!
+    moreLedger.click()
+    await until(() => !!document.querySelector('[role="dialog"]')?.textContent?.includes('Earlier answer'))
+    check('Reputation details paginate only inside the dialog', !outer.textContent?.includes('Earlier answer'))
+    document.querySelector<HTMLButtonElement>('[role="dialog"] [data-dialog-close]')!.click()
+    await until(() => !document.querySelector('[role="dialog"]'))
     const badge = outer.querySelector('article')!
     check(
       'Achievements lay out native badges in a multi-column desk grid',
@@ -428,6 +467,11 @@ export async function runDeskFeedTests(): Promise<string[]> {
     click('deskAccount.pin')
     await until(() => !!outer.querySelector('button[aria-label="deskAccount.unpin"]'))
     check('Achievements filter unlocked badges and update the showcase through v1', pinned)
+    click('First post')
+    await until(() => !!document.querySelector('[role="dialog"]'))
+    check('The earned medal opens its detail including showcase removal', !![...document.querySelectorAll('[role="dialog"] button')].find(b => b.textContent === 'deskAccount.unpin'))
+    document.querySelector<HTMLButtonElement>('[role="dialog"] button')!.click()
+    await until(() => !document.querySelector('[role="dialog"]'))
     render(<DeskAccountPage screen="trades" />)
     await until(() => outer.textContent?.includes('Mock order') === true)
     const sales = Array.from(outer.querySelectorAll('button')).find((b) =>

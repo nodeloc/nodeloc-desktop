@@ -22,9 +22,10 @@ export function DeskAccountPage({ screen }: { screen: keyof typeof meta }) {
   const user = useCurrentUser()
   const requireSignIn = useRequireSignIn()
   const { icon: Icon, component: View } = meta[screen]
+  const hasPageHeading = auth.status === 'signedIn' && (screen === 'achievements' || screen === 'energy')
   return (
     <section className={shell.page}>
-      <header className={shell.toolbar}>
+      {!hasPageHeading && <header className={shell.toolbar}>
         <h1 className={shell.title}>
           <Icon />
           {t('deskAccount.' + screen)}
@@ -39,7 +40,7 @@ export function DeskAccountPage({ screen }: { screen: keyof typeof meta }) {
             {t('deskAccount.publishTrade')}
           </Button>
         )}
-      </header>
+      </header>}
       {auth.status === 'signedIn' ? (
         <div className={styles.scroll}>
           <View key={auth.username} username={auth.username ?? ''} />

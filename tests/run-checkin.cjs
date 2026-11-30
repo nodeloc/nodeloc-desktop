@@ -5,7 +5,31 @@ const { tmpdir } = require('node:os')
 const { join, resolve } = require('node:path')
 const { build } = require('esbuild')
 
+async function checkProtocolOwnership() {
+  const bundle = await build({
+    entryPoints: ['src/main/deep-link.ts'], bundle: true, platform: 'node', format: 'cjs',
+    external: ['electron'], write: false, tsconfig: resolve('tsconfig.node.json')
+  })
+  for (const mode of ['development', 'production']) {
+    for (const defaultApp of [true, false]) {
+      const registrations = []
+      const sandbox = {
+        module: { exports: {} },
+        process: { defaultApp, env: { NODE_ENV_ELECTRON_VITE: mode } },
+        require: name => {
+          assert.equal(name, 'electron')
+          return { app: { setAsDefaultProtocolClient: scheme => registrations.push(scheme) } }
+        }
+      }
+      require('node:vm').runInNewContext(bundle.outputFiles[0].text, sandbox)
+      sandbox.module.exports.registerProtocolClient()
+      assert.deepEqual(registrations, mode === 'production' && !defaultApp ? ['nodeloc'] : [])
+    }
+  }
+}
+
 async function run() {
+  await checkProtocolOwnership()
   const output = join(mkdtempSync(join(tmpdir(), 'nodeloc-session-test-')), 'client.cjs')
   await build({
     stdin: { contents: "export * from './src/main/api/client'; export * from './src/main/auth/auth-service'", resolveDir: process.cwd() },

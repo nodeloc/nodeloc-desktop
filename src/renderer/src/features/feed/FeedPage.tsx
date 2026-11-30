@@ -24,7 +24,14 @@ const accountHomeFilters: Record<string, FeedFilter | 'recommended'> = {
   rising: 'rising', for_you: 'recommended', following: 'joined'
 }
 
-const HOME_TABS = ['recommended', 'latest', 'hot', 'joined'] as const
+const HOME_TABS = [
+  ['recommended', 'deskFeed.recommended'],
+  ['latest', 'deskFeed.replySort'],
+  ['new', 'deskFeed.newSort'],
+  ['unanswered', 'nodeMod.unanswered'],
+  ['hot', 'feed.filters.hot'],
+  ['joined', 'deskFeed.follow']
+] as const
 
 export function FeedPage({ following = false }: { following?: boolean }): React.JSX.Element {
   const { t } = useTranslation()
@@ -49,7 +56,7 @@ export function FeedPage({ following = false }: { following?: boolean }): React.
           ? t('deskFeed.follow')
           : hot
             ? t('feed.filters.hot')
-            : HOME_TABS.some((item) => item === filter)
+            : HOME_TABS.some(([tab]) => tab === filter)
               ? t('nav.home')
               : t('feed.filters.' + filter)
       }
@@ -57,37 +64,30 @@ export function FeedPage({ following = false }: { following?: boolean }): React.
       actions={<ComposeTopicButton />}
       publishedSince={hot ? periodStart(period) : undefined}
       defaultMode="expanded"
-      emptyTitle={filter === 'unread' ? t('feed.emptyUnread') : undefined}
+      emptyTitle={filter === 'unread' ? t('feed.emptyUnread') : filter === 'unanswered' ? t('feed.emptyUnanswered') : undefined}
       nav={
+        HOME_TABS.map(([tab, label]) => (
+          <Link
+            key={tab}
+            className={styles.tab}
+            aria-current={filter === tab ? 'page' : undefined}
+            to={tab === 'recommended' ? '/feed/recommended' : tab === 'joined' ? '/following' : paths.feed(tab)}
+          >
+            {t(label)}
+          </Link>
+        ))
+      }
+      filters={
         hot ? (
-          <>
+          <div className={styles.nav}>
             {['today', 'week', 'month', 'allTime'].map((key) => (
               <button key={key} className={styles.tab} aria-pressed={period === key} onClick={() => setPeriod(key)}>
                 {t('deskFeed.' + key)}
               </button>
             ))}
             <span className={styles.hint}>{t('deskFeed.sortHot')}</span>
-          </>
-        ) : (
-          <>
-            {HOME_TABS.map((tab) => (
-              <Link
-                key={tab}
-                className={styles.tab}
-                aria-current={filter === tab ? 'page' : undefined}
-                to={tab === 'recommended' ? '/feed/recommended' : tab === 'joined' ? '/following' : paths.feed(tab)}
-              >
-                {t(
-                  tab === 'recommended'
-                    ? 'deskFeed.recommended'
-                    : tab === 'joined'
-                      ? 'deskFeed.follow'
-                      : 'feed.filters.' + tab
-                )}
-              </Link>
-            ))}
-          </>
-        )
+          </div>
+        ) : undefined
       }
     />
   )

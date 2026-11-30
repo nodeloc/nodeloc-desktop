@@ -1,4 +1,8 @@
 import account from '../features/account/i18n'
+import achievementCatalog from '../features/account/achievement-catalog-messages'
+import energyPage from '../features/account/energy-messages'
+import reputation from '../features/account/reputation-messages'
+import reputationHero from '../features/account/reputation-hero-messages'
 import apps from '../features/apps/i18n'
 import chat from '../features/chat/i18n'
 import composer from '../features/composer/i18n'
@@ -25,6 +29,10 @@ import type { FeatureMessages } from './define'
  */
 export const featureMessages: Record<string, FeatureMessages<object>> = {
   account,
+  achievementCatalog,
+  energyPage,
+  reputation,
+  reputationHero,
   apps,
   chat,
   composer,

@@ -65,6 +65,7 @@ export function useSubmitReply() {
         void queryClient.invalidateQueries({queryKey:['desk-account',username,'points-ledger']})
       }
       void queryClient.invalidateQueries({ queryKey: ['topic', target.topicId] })
+      void queryClient.invalidateQueries({ queryKey: ['topic-list', 'feed', 'unanswered'] })
       showToast(t('composer.reply.sent'), 'success')
       navigate(paths.topic(target.topicId, response.post.post_number))
     }

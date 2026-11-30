@@ -82,7 +82,7 @@ function TopicListBody({
   const list = useTopicList(source, paginated ? page : undefined)
   const showsNewTopics = source.path === '/api/v1/feed/personal' || (source.path === '/api/v1/topics' &&
     (!source.query?.sort || source.query.sort === 'fresh') && !source.query?.featured && source.key[1] !== 'unread')
-  const updates = useNewTopics(source, showsNewTopics && (!paginated || page === 0))
+  const updates = useNewTopics(source, !source.unansweredOnly && showsNewTopics && (!paginated || page === 0))
   const refresh = async (): Promise<void> => {
     const result = await list.refetch()
     if (!result.isError) { setPage(0); updates.acknowledge() }

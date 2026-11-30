@@ -2,8 +2,8 @@ import { canonicalSiteUrl, SITE_ORIGIN } from './site'
 import { siteAttachmentKind } from './site-attachment'
 import { nativeReviewRoute, siteAdminRoute } from './review-route'
 
-/** Home feed filters. Each maps to a Discourse list endpoint. */
-export const FEED_FILTERS = ['latest', 'joined', 'hot', 'new', 'rising', 'featured', 'unread', 'bookmarks'] as const
+/** Views supported by the home topic feed. */
+export const FEED_FILTERS = ['latest', 'joined', 'hot', 'new', 'unanswered', 'rising', 'featured', 'unread', 'bookmarks'] as const
 export type FeedFilter = (typeof FEED_FILTERS)[number]
 
 /** Views inside a node (category list filters). */
@@ -167,6 +167,7 @@ export function siteUrlToRoute(input: URL): string | null {
   }
   if (segments.length === 1 && head === 'for-you') return '/feed/recommended'
   if (segments.length === 1 && head === 'points') return '/energy'
+  if (segments.length === 1 && head === 'achievements' && url.hash === '#rules') return '/achievements#rules'
   if (segments.length === 1 && head === 'trades') {
     const order = toInt(url.searchParams.get('order') ?? undefined)
     return order ? '/trades?order=' + order : '/trades'

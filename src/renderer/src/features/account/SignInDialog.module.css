@@ -12,11 +12,6 @@
   line-height: 1.6;
 }
 
-.hint {
-  font-size: 12px;
-  color: var(--muted-55);
-}
-
 .primary {
   align-self: stretch;
   height: 44px;
@@ -99,7 +94,10 @@
 .providers { gap: 8px; }
 .providers button { display: flex; flex: 1; align-items: center; justify-content: center; gap: 8px; height: 40px; border: 1px solid var(--divider); border-radius: 10px; background: var(--bg); color: var(--text); font: inherit; font-size: 13px; font-weight: 700; cursor: pointer; }
 .providers button:hover { background: var(--hover); }
-.providers button span { display: grid; place-items: center; width: 20px; height: 20px; border-radius: 6px; background: var(--text); color: var(--bg); font-size: 11px; }
+.providers img { display: block; flex: none; }
+@media (prefers-color-scheme: dark) {
+  .providers img[data-brand='github'] { filter: brightness(0) invert(1); }
+}
 .recovery, .recovery label { display: grid; gap: 8px; }
 .recovery label { text-align: left; }
 .recovery input { padding: 10px 12px; background: var(--surface); color: var(--text); border: 1px solid var(--divider); border-radius: 10px; font: inherit; }

@@ -167,6 +167,7 @@ export async function runTests(): Promise<string[]> {
     trust_levels: {}
   })
   let shortcut: string | undefined
+  let refocused = 0
   window.nodeloc = {
     api: { request },
     siteViews: {
@@ -204,9 +205,11 @@ export async function runTests(): Promise<string[]> {
       start: async (provider?: string) => {
         shortcut = provider
         return { status: 'pending' }
-      }
+      },
+      reopenBrowser: async () => { refocused++ },
+      cancel: async () => ({ status: 'signedOut' })
     },
-    app: { getInfo: async () => ({ themeSource: 'system' }), getPreferences: async () => ({...preferences}),updatePreferences:async(patch:Partial<typeof preferences>)=>Object.assign(preferences,patch) },
+    app: { getInfo: async () => ({ themeSource: 'system', isPackaged: true }), getPreferences: async () => ({...preferences}),updatePreferences:async(patch:Partial<typeof preferences>)=>Object.assign(preferences,patch) },
     events: { onAuthError: () => () => {}, onUpdateState: () => () => {} }
   } as unknown as typeof window.nodeloc
   const mount = document.createElement('div')
@@ -522,6 +525,30 @@ export async function runTests(): Promise<string[]> {
         names[1].textContent?.includes('Telegram') === true
       )
     })
+    const providers = ['GitHub', 'Google', 'Telegram']
+    client.setQueryData(['auth-providers'], { providers: providers.map(label => ({ name: label.toLowerCase(), label })) })
+    await wait('All enabled sign-in providers have distinct decorative SVG marks and one text label', () => {
+      const marks = providers.map(label => {
+        const control = button(label)
+        if (!control || control.textContent?.trim() !== label) return undefined
+        const svg = control.querySelector('svg')
+        if (svg?.closest('[aria-hidden="true"]')) {
+          return [...svg.querySelectorAll('path[d]')].map(path => path.getAttribute('d')).join(' ')
+        }
+        const image = control.querySelector<HTMLImageElement>('img[alt=""]')
+        if (image && (image.src.startsWith('data:image/svg+xml') || image.src.endsWith('.svg'))) return image.src
+      })
+      return marks.every(Boolean) && new Set(marks).size === providers.length
+    })
+    for (const label of providers) {
+      const control = button(label)!
+      control.focus()
+      await wait(label + ' is reachable by keyboard', () => control.tabIndex === 0 && document.activeElement === control)
+      control.click()
+      await wait(label + ' starts its own sign-in flow', () => shortcut === label.toLowerCase() && !!button('Cancel sign-in'))
+      button('Cancel sign-in')!.click()
+      await wait('Cancelling ' + label + ' restores sign-in choices', () => !!button(label))
+    }
     await wait('Sign-in traps both forward and backward Tab', () => trapsTab(dialog()))
     dialog().dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true }))
     await wait('Closing sign-in restores the opener', () => !dialog() && document.activeElement === loginTrigger)
@@ -550,9 +577,17 @@ export async function runTests(): Promise<string[]> {
     await wait('Returning to sign-in shows the available shortcuts', () => !!button('GitHub'))
     button('GitHub')!.click()
     await wait(
-      'Provider uses desktop authentication and enters the callback waiting state',
-      () => shortcut === 'github' && !!document.getElementById('auth-callback')
+      'Packaged sign-in can reopen the browser or accept a pasted callback',
+      () => shortcut === 'github' && !!button('Open browser again') && !!document.getElementById('auth-callback')
     )
+    button('Cancel sign-in')!.click()
+    client.setQueryData(['app-info'], { isPackaged: false, themeSource: 'system' })
+    await wait('Development offers its own sign-in window', () => !!button('Open sign-in window'))
+    button('Open sign-in window')!.click()
+    await wait('Development sign-in returns to the test window without a pasted callback', () =>
+      shortcut === undefined && !!button('Return to sign-in window') && !document.getElementById('auth-callback'))
+    button('Return to sign-in window')!.click()
+    await wait('Returning to a pending sign-in reuses the existing authorization', () => refocused === 1)
     loginTrigger.remove()
     return reports
   } finally {
