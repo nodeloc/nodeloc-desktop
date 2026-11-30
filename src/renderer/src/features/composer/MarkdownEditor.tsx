@@ -8,7 +8,6 @@ import {
   useRef,
   useState,
   type ChangeEvent,
-  type ClipboardEvent,
   type DragEvent,
   type KeyboardEvent,
   type Ref,
@@ -36,6 +35,7 @@ import {
 import styles from './MarkdownEditor.module.css'
 import { MarkdownPreview } from './MarkdownPreview'
 import { PollBuilderDialog } from './PollBuilderDialog'
+import { pasteUploads } from './paste-uploads'
 import { bodyLength, hasLegacyHiddenTags } from './use-post-limits'
 import { pollNames } from './poll-markdown'
 import { SuggestionList } from './SuggestionList'
@@ -333,14 +333,6 @@ export function MarkdownEditor({
     }
   }
 
-  const handlePaste = (event: ClipboardEvent<HTMLTextAreaElement>): void => {
-    const files = Array.from(event.clipboardData.files)
-    // Office copies text together with a picture of it; paste the text then.
-    if (files.length === 0 || event.clipboardData.getData('text/plain').trim()) return
-    event.preventDefault()
-    uploads.add(files)
-  }
-
   const handleDragOver = (event: DragEvent<HTMLDivElement>): void => {
     if (!hasFiles(event)) return
     event.preventDefault()
@@ -398,7 +390,7 @@ export function MarkdownEditor({
         onChange={handleChange}
         onSelect={handleSelect}
         onKeyDown={handleKeyDown}
-        onPaste={handlePaste}
+        onPaste={(event) => pasteUploads(event, uploads.add)}
         onBlur={() => setTrigger(null)}
         onScroll={(event) => {
           if (trigger) setAnchor(caretBox(event.currentTarget, trigger.start))

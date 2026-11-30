@@ -1,6 +1,6 @@
 <?xml version="1.0"?>
 <Window size="420,520" caption="0,0,0,44" sizebox="6,6,6,6" roundcorner="12,12">
-	<Font id="0" name="微软雅黑" size="12" />
+	<Font id="0" name="微软雅黑" size="12" default="true" />
 	<Font id="1" name="微软雅黑" size="14" />
 	<Font id="2" name="微软雅黑" size="16" />
 	<Font id="3" name="微软雅黑" size="18" />
@@ -45,19 +45,13 @@
 				<!-- 卸载原因	-->
 				<VerticalLayout height="60">
 					<Label text="reason_label" resourcetext="true" style="text_secondary" font="1" height="25" />
-					<HorizontalLayout height="26">
-						<HorizontalLayout height="26" childvalign="vcenter">
-							<Option name="reason1" group="reason" selected="true" style="radio" />
-							<Button text="reason1_text" resourcetext="true" style="text_primary" padding="5,0,0,0" font="0" hottextcolor="#FFFFFFFF" autocalcwidth="true" userdata="reason1" />
-						</HorizontalLayout>
-						<HorizontalLayout height="26" childvalign="vcenter">
-							<Option name="reason2" group="reason" style="radio" />
-							<Button text="reason2_text" resourcetext="true" style="text_primary" padding="5,0,0,0" font="0" hottextcolor="#FFFFFFFF" autocalcwidth="true" userdata="reason2" />
-						</HorizontalLayout>
-						<HorizontalLayout height="26" childvalign="vcenter">
-							<Option name="reason3" group="reason" style="radio" />
-							<Button text="reason3_text" resourcetext="true" style="text_primary" padding="5,0,0,0" font="0" hottextcolor="#FFFFFFFF" autocalcwidth="true" userdata="reason3" />
-						</HorizontalLayout>
+					<HorizontalLayout height="26" childvalign="vcenter">
+						<Option name="reason1" group="reason" selected="true" style="radio" />
+						<Button text="reason1_text" resourcetext="true" style="text_primary" padding="5,0,10,0" font="0" hottextcolor="#FFFFFFFF" autocalcwidth="true" userdata="reason1" />
+						<Option name="reason2" group="reason" style="radio" />
+						<Button text="reason2_text" resourcetext="true" style="text_primary" padding="5,0,10,0" font="0" hottextcolor="#FFFFFFFF" autocalcwidth="true" userdata="reason2" />
+						<Option name="reason3" group="reason" style="radio" />
+						<Button text="reason3_text" resourcetext="true" style="text_primary" padding="5,0,0,0" font="0" hottextcolor="#FFFFFFFF" autocalcwidth="true" userdata="reason3" />
 					</HorizontalLayout>
 				</VerticalLayout>
 				<!-- 用户反馈	-->

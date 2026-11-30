@@ -7,6 +7,7 @@ import { initReactI18next } from 'react-i18next'
 import { NewTopicDialog } from '../src/renderer/src/features/composer/NewTopicDialog'
 import { ReplyDock } from '../src/renderer/src/features/composer/ReplyDock'
 import { useDrafts } from '../src/renderer/src/features/composer/drafts-store'
+import type { ApiResult, UploadRequest, UploadResult } from '../src/shared/api'
 import { trapsTab } from './modal-focus'
 import { SITE_QUERY_KEY } from '../src/renderer/src/api/site'
 import { TopicHeader } from '../src/renderer/src/features/reader/TopicHeader'
@@ -53,7 +54,27 @@ export async function runTests(): Promise<string[]> {
   let policy: Record<string, unknown> | undefined
   const nodeData = { name: 'Science', description: 'Science news', color: '007a52', visibility: 'public', topic_policy: 'members', reply_policy: 'anyone', min_tags: 1, tags_restricted: true, topic_count: 7, post_count: 8, member_count: 4, tag_options: ['Tides','Oceans'] }
   const edits: { path: string; json?: unknown }[] = []
-  window.nodeloc = { browser: { open: async (url: string) => { website = url } }, auth: { getState: async () => ({ status: 'signedIn', username: 'kat' }) }, api: { request: async (req: { path: string; method?: string; expectedUsername?: string; query?: { status?: string; kind?: string }; json?: { action?: string; options?: string[] } }) => {
+  const uploads: UploadRequest[] = []
+  // A 1×1 PNG carried in the same File shape as a screenshot copied into Chromium.
+  const imageBytes = Uint8Array.from(atob('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+aEVEAAAAASUVORK5CYII='), character => character.charCodeAt(0))
+  const paste = (editor: HTMLTextAreaElement, options: { image?: boolean; text?: string; html?: string; itemsOnly?: boolean } = {}) => {
+    editor.focus()
+    const clipboardData = new DataTransfer()
+    if (options.image) clipboardData.items.add(new File([imageBytes], 'screenshot.png', { type: 'image/png' }))
+    if (options.text) clipboardData.setData('text/plain', options.text)
+    if (options.html) clipboardData.setData('text/html', options.html)
+    if (options.itemsOnly) Object.defineProperty(clipboardData, 'files', { value: new DataTransfer().files })
+    return !editor.dispatchEvent(new ClipboardEvent('paste', { bubbles: true, cancelable: true, clipboardData }))
+  }
+  const upload = async (request: UploadRequest): Promise<ApiResult<UploadResult>> => {
+    uploads.push(request)
+    return { ok: true, status: 201, data: {
+      id: uploads.length, url: '/uploads/screenshot.png', short_url: 'upload://screenshot.png',
+      original_filename: 'screenshot.png', extension: 'png', filesize: imageBytes.byteLength, width: 1, height: 1
+    } }
+  }
+  const screenshotMarkdown = '![screenshot|1x1](upload://screenshot.png)'
+  window.nodeloc = { browser: { open: async (url: string) => { website = url } }, auth: { getState: async () => ({ status: 'signedIn', username: 'kat' }) }, api: { upload, request: async (req: { path: string; method?: string; expectedUsername?: string; query?: { status?: string; kind?: string }; json?: { action?: string; options?: string[] } }) => {
     requests.push(req.path)
     if (req.path === '/api/v1/drafts/new_topic') {
       if (req.method === 'PUT') {
@@ -251,6 +272,14 @@ export async function runTests(): Promise<string[]> {
     }
     const pollOptions = () => Array.from(document.querySelectorAll<HTMLInputElement>('[data-topic-poll] input[name="poll_option"]'))
     const note = () => document.querySelector<HTMLTextAreaElement>('[data-topic-compose] textarea')!
+    const copiedImageUrl = 'https://www.nodeloc.com/uploads/screenshot.png'
+    check('Pasting an image copied from a browser starts an upload in a new topic',
+      paste(note(), { image: true, text: copiedImageUrl, html: `<img src="${copiedImageUrl}">` }))
+    await until(() => note().value.includes(screenshotMarkdown))
+    check('The new topic embeds the uploaded image using Markdown', note().value.trim() === screenshotMarkdown)
+    check('Pasting copied prose accompanied by an image keeps native text paste',
+      !paste(note(), { image: true, text: 'Copied Office text', html: '<p>Copied Office text</p>' }))
+    input(note(), '')
     dialog.querySelector<HTMLButtonElement>('[aria-label="composer.editor.poll"]')!.click()
     await until(() => pollOptions().length === 2 && document.activeElement === pollOptions()[0])
     check('The new-topic toolbar enters the same inline poll type and focuses its first option',
@@ -403,6 +432,10 @@ export async function runTests(): Promise<string[]> {
     await until(() => host.querySelector('textarea'))
     check('Inline replies offer files, images, emoji and mentions in place', host.querySelectorAll('input[type=file]').length === 2 && host.querySelectorAll('[aria-label="chat.composer.emoji"], [aria-label="chat.composer.mention"]').length === 2)
     const quick = host.querySelector('textarea')!
+    check('Inline replies keep native paste for plain text', !paste(quick, { text: 'Plain reply' }))
+    check('Pasting a screenshot into the inline reply starts an upload', paste(quick, { image: true }))
+    await until(() => quick.value.includes(screenshotMarkdown))
+    check('The inline reply embeds the uploaded image using Markdown', quick.value.trim() === screenshotMarkdown)
     Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, 'value')!.set!.call(quick, 'A quick reply')
     quick.dispatchEvent(new Event('input', { bubbles: true }))
     quick.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true }))
@@ -418,6 +451,13 @@ export async function runTests(): Promise<string[]> {
     Array.from(host.querySelectorAll('button')).find(b => b.textContent === 'composer.reply.send')!.click()
     await until(() => replyRaw?.includes('* Morning\n* Evening\n[/poll]'))
     check('Reply toolbar polls still insert and publish Markdown through the existing reply endpoint', true)
+    const reply = host.querySelector('textarea')!
+    check('A full reply uploads an image provided only as a clipboard item', paste(reply, { image: true, itemsOnly: true }))
+    await until(() => reply.value.includes(screenshotMarkdown))
+    check('Pasted images use the composer upload endpoint and retain their PNG bytes',
+      uploads.length === 3 && uploads.every(request => request.uploadType === 'composer' && request.fileName === 'screenshot.png' && request.mimeType === 'image/png' &&
+        new Uint8Array(request.data).length === imageBytes.length &&
+        new Uint8Array(request.data).every((value, index) => value === imageBytes[index])))
 
     const profileLabels = {
       'zh-CN': ['主题', '评论', '收藏', '成就', '节点'],

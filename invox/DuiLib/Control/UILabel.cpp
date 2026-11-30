@@ -131,7 +131,7 @@ namespace DuiLib
 			if ((m_uTextStyle & DT_SINGLELINE) != 0) {
 				// ¸ß¶È
 				if (m_cxyFixedLast.cy == 0) {
-					m_cxyFixedLast.cy = m_pManager->GetFontInfo(m_iFont)->tm.tmHeight + 8;
+					m_cxyFixedLast.cy = m_pManager->GetFontInfo(m_iFont)->tm.tmHeight + m_pManager->GetDPIObj()->Scale(8);
 					m_cxyFixedLast.cy += rcTextPadding.top + rcTextPadding.bottom;
 				}
 				// ¿í¶È

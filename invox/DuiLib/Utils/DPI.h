@@ -28,6 +28,7 @@ namespace DuiLib
 		CDPI(void);
 
 	public:
+		static UINT GetWindowDPI(HWND window);
 		static int GetMainMonitorDPI();
 		static int GetDPIOfMonitor(HMONITOR hMonitor);
 		static int GetDPIOfMonitorNearestToPoint(POINT pt);

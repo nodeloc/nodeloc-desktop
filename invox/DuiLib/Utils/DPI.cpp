@@ -37,26 +37,32 @@ namespace DuiLib
 
 	}
 
+	UINT CDPI::GetWindowDPI(HWND window)
+	{
+		typedef UINT (WINAPI *GetDpiForWindowFn)(HWND);
+		static const auto getDpiForWindow = reinterpret_cast<GetDpiForWindowFn>(
+			::GetProcAddress(::GetModuleHandle(_T("user32.dll")), "GetDpiForWindow"));
+		if (getDpiForWindow) {
+			UINT dpi = getDpiForWindow(window);
+			if (dpi != 0) return dpi;
+		}
+		return GetDPIOfMonitor(::MonitorFromWindow(window, MONITOR_DEFAULTTONEAREST));
+	}
+
 	int CDPI::GetDPIOfMonitor(HMONITOR hMonitor)
 	{
-		UINT dpix = 96, dpiy = 96;
-		if (IsWindows8Point1OrGreater()) {
-			HRESULT  hr = E_FAIL;
-			HMODULE hModule =::LoadLibrary(_T("Shcore.dll"));
-			if(hModule != NULL) {
-				LPGetDpiForMonitor GetDpiForMonitor = (LPGetDpiForMonitor)GetProcAddress(hModule, "GetDpiForMonitor");
-				if (GetDpiForMonitor != NULL && GetDpiForMonitor(hMonitor,MDT_EFFECTIVE_DPI, &dpix, &dpiy) != S_OK) {
-					MessageBox(NULL, _T("GetDpiForMonitor failed"), _T("Notification"), MB_OK);
-					return 96;
-				}
-			}
+		UINT dpiX = 96, dpiY = 96;
+		HMODULE shcore = ::LoadLibraryEx(_T("Shcore.dll"), NULL, LOAD_LIBRARY_SEARCH_SYSTEM32);
+		if (shcore) {
+			auto getDpiForMonitor = reinterpret_cast<LPGetDpiForMonitor>(::GetProcAddress(shcore, "GetDpiForMonitor"));
+			HRESULT result = getDpiForMonitor ? getDpiForMonitor(hMonitor, MDT_EFFECTIVE_DPI, &dpiX, &dpiY) : E_FAIL;
+			::FreeLibrary(shcore);
+			if (SUCCEEDED(result) && dpiX != 0) return dpiX;
 		}
-		else {
-			HDC screen = GetDC(0);
-			dpix = GetDeviceCaps(screen, LOGPIXELSX);
-			ReleaseDC(0, screen);
-		}
-		return dpix;
+		HDC screen = ::GetDC(NULL);
+		int systemDpi = ::GetDeviceCaps(screen, LOGPIXELSX);
+		::ReleaseDC(NULL, screen);
+		return systemDpi > 0 ? systemDpi : 96;
 	}
 
 	int CDPI::GetDPIOfMonitorNearestToPoint(POINT pt)

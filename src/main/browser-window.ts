@@ -316,7 +316,7 @@ export class InAppBrowser {
         spellcheck: true
       }
     })
-    window.setIcon(this.options.appIcon)
+    if (process.platform !== 'darwin') window.setIcon(this.options.appIcon)
 
     const contents = window.webContents
     contents.setWindowOpenHandler(({ url }) => {
@@ -342,7 +342,7 @@ export class InAppBrowser {
     })
     contents.on('page-title-updated', (_event, title) => window.setTitle(title ? `${title} · NodeLoc` : 'NodeLoc'))
 
-    window.setMenu(Menu.buildFromTemplate(this.menuTemplate(window)))
+    if (process.platform !== 'darwin') window.setMenu(Menu.buildFromTemplate(this.menuTemplate(window)))
     window.on('closed', () => {
       if (this.window === window) this.window = null
     })
@@ -368,11 +368,11 @@ export class InAppBrowser {
         spellcheck: true
       }
     })
-    window.setIcon(this.options.appIcon)
+    if (process.platform !== 'darwin') window.setIcon(this.options.appIcon)
 
     const contents = window.webContents
     this.guardAppContents(contents, (url) => load(window, url))
-    window.setMenu(null)
+    if (process.platform !== 'darwin') window.setMenu(null)
     window.on('closed', () => {
       this.appWindows.delete(key)
       this.appFallbacks.delete(contents.id)

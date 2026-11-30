@@ -302,7 +302,13 @@ namespace DuiLib {
 		if( !::IntersectRect(&rcTemp, &rcItem, &rc) ) return true;
 		if( !::IntersectRect(&rcTemp, &rcItem, &rcPaint) ) return true;
 
-		if(bGdiplus) {
+		// AlphaBlend uses nearest-neighbor stretching. Filter ordinary scaled PNGs,
+		// while retaining the existing nine-slice and tiled drawing paths.
+		const bool scaled = rcItem.right - rcItem.left != rcBmpPart.right - rcBmpPart.left ||
+			rcItem.bottom - rcItem.top != rcBmpPart.bottom - rcBmpPart.top;
+		const bool simpleImage = !bHole && !bTiledX && !bTiledY &&
+			rcCorner.left == 0 && rcCorner.top == 0 && rcCorner.right == 0 && rcCorner.bottom == 0;
+		if (data->pImage && (bGdiplus || (scaled && simpleImage))) {
 			CRenderEngine::GdiplusDrawImage(hDC, data->pImage, rcItem, rcPaint, rcBmpPart, pManager->IsLayered() ? true : data->bAlpha, uFade, uRotate);
 		}
 		else {
@@ -623,6 +629,10 @@ namespace DuiLib {
 		data->pBits = NULL;
 		data->pSrcBits = NULL;
 		data->hBitmap = hBitmap;
+		if (bAlphaChannel) {
+			// The top-down DIB owns these premultiplied pixels until FreeImage.
+			data->pImage = new Gdiplus::Bitmap(x, y, x * 4, PixelFormat32bppPARGB, pDest);
+		}
 		data->nX = x;
 		data->nY = y;
 		data->bAlpha = bAlphaChannel;
@@ -1358,6 +1368,8 @@ namespace DuiLib {
 
 		//设置画图时的滤波模式为消除锯齿现象
 		g.SetSmoothingMode(Gdiplus::SmoothingModeHighQuality);
+		g.SetInterpolationMode(Gdiplus::InterpolationModeHighQualityBicubic);
+		g.SetPixelOffsetMode(Gdiplus::PixelOffsetModeHalf);
 
 		Gdiplus::ImageAttributes imageAtt;
 		if(uFade != 255) {
@@ -1388,8 +1400,6 @@ namespace DuiLib {
 		else {
 			g.DrawImage(image, rcDest, rcSrc.GetLeft(), rcSrc.GetTop(), rcSrc.Width, rcSrc.Height, Gdiplus::UnitPixel, &imageAtt);
 		}
-
-		g.ReleaseHDC(hDC);
 	}
 
 	void CRenderEngine::GdiplusDrawText(HDC hDC, CPaintManagerUI* pManager, RECT& rc, LPCTSTR pstrText, DWORD dwTextColor, int iFont, UINT uStyle)

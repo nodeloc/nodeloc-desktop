@@ -3,6 +3,7 @@
   align-items: center;
   gap: 14px;
   width: env(titlebar-area-width, 100%);
+  margin-left: env(titlebar-area-x, 0px);
   height: var(--titlebar-height);
   padding: 0 8px 0 16px;
   color: var(--header-text);

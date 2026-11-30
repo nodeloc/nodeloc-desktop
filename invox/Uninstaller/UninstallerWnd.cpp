@@ -85,10 +85,6 @@ LRESULT CUninstallerWnd::OnCreate(UINT uMsg, WPARAM wParam, LPARAM lParam, BOOL&
 
 void CUninstallerWnd::InitWindow()
 {
-    // 获取系统 DPI
-    int sysDPI =  GetDeviceCaps(m_pm.GetPaintDC(), LOGPIXELSX);
-    m_pm.SetAllDPI(sysDPI);
-    
     // 获取页面容器
     m_pPage1 = static_cast<CContainerUI*>(m_pm.FindControl(_T("page1")));
     m_pPage2 = static_cast<CContainerUI*>(m_pm.FindControl(_T("page2")));

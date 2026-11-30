@@ -111,10 +111,6 @@ LRESULT CInstallerWnd::OnCreate(UINT uMsg, WPARAM wParam, LPARAM lParam, BOOL& b
 
 void CInstallerWnd::InitWindow()
 {
-    // 获取系统 DPI
-    int sysDPI =  GetDeviceCaps(m_pm.GetPaintDC(), LOGPIXELSX);
-    m_pm.SetAllDPI(sysDPI);
-    
     // 获取标题栏
     m_pTitleBar = static_cast<CContainerUI*>(m_pm.FindControl(_T("titlebar")));
     

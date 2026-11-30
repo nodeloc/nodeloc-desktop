@@ -306,6 +306,7 @@ namespace DuiLib
 
 		// 关联UI管理器
 		m_pm.Init(m_hWnd, GetManagerName());
+		m_pm.GetDPIObj()->SetScale(CDPI::GetWindowDPI(m_hWnd));
 		// 注册PreMessage回调
 		m_pm.AddPreMessageFilter(this);
 
@@ -382,6 +383,9 @@ namespace DuiLib
 		case WM_CLOSE:			lRes = OnClose(uMsg, wParam, lParam, bHandled); break;
 		case WM_DESTROY:		lRes = OnDestroy(uMsg, wParam, lParam, bHandled); break;
 #if defined(WIN32) && !defined(UNDER_CE)
+		case WM_DPICHANGED:
+			m_pm.SetDPI(LOWORD(wParam), reinterpret_cast<const RECT*>(lParam));
+			return 0;
 		case WM_NCACTIVATE:		lRes = OnNcActivate(uMsg, wParam, lParam, bHandled); break;
 		case WM_NCCALCSIZE:		lRes = OnNcCalcSize(uMsg, wParam, lParam, bHandled); break;
 		case WM_NCPAINT:		lRes = OnNcPaint(uMsg, wParam, lParam, bHandled); break;

@@ -1,8 +1,8 @@
 {
   "name": "nodeloc-desktop",
   "productName": "NodeLoc",
-  "version": "0.2.0",
-  "description": "NodeLoc 社区 Windows 桌面客户端",
+  "version": "0.2.1",
+  "description": "NodeLoc 社区桌面客户端",
   "author": "NodeLoc",
   "license": "MIT",
   "private": true,
@@ -31,7 +31,9 @@
     "package:unpacked": "npm run build && electron-builder --dir --win --x64",
     "package:nsis": "npm run build && electron-builder --win --x64",
     "package:invox": "npm run package:unpacked && powershell -NoProfile -ExecutionPolicy Bypass -File scripts/build-invox.ps1",
-    "package": "npm run package:invox"
+    "package": "npm run package:invox",
+    "package:linux": "npm run build && electron-builder --linux --x64 --publish never",
+    "package:mac": "npm run build && electron-builder --mac --publish never"
   },
   "dependencies": {
     "@tanstack/react-query": "^5.102.8",
@@ -63,6 +65,7 @@
     "vite": "^7.3.6"
   },
   "allowScripts": {
+    "electron@44.3.0": true,
     "esbuild@0.25.12": true,
     "esbuild@0.28.2": true,
     "electron-winstaller@5.4.0": true

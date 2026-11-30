@@ -208,8 +208,7 @@ namespace DuiLib {
 		}
 		pcf->cbSize = sizeof(CHARFORMAT2W);
 		pcf->crTextColor = RGB(GetBValue(dwColor), GetGValue(dwColor), GetRValue(dwColor));
-		LONG yPixPerInch = GetDeviceCaps(re->GetManager()->GetPaintDC(), LOGPIXELSY);
-		pcf->yHeight = -lf.lfHeight * LY_PER_INCH / yPixPerInch;
+		pcf->yHeight = MulDiv(-lf.lfHeight, LY_PER_INCH, re->GetManager()->GetDPIObj()->GetDPI());
 		pcf->yOffset = 0;
 		pcf->dwEffects = 0;
 		pcf->dwMask = CFM_SIZE | CFM_OFFSET | CFM_FACE | CFM_CHARSET | CFM_COLOR | CFM_BOLD | CFM_ITALIC | CFM_UNDERLINE;
@@ -797,8 +796,7 @@ err:
 		if( hFont == NULL ) return;
 		LOGFONT lf;
 		::GetObject(hFont, sizeof(LOGFONT), &lf);
-		LONG yPixPerInch = ::GetDeviceCaps(m_re->GetManager()->GetPaintDC(), LOGPIXELSY);
-		cf.yHeight = -lf.lfHeight * LY_PER_INCH / yPixPerInch;
+		cf.yHeight = MulDiv(-lf.lfHeight, LY_PER_INCH, m_re->GetManager()->GetDPIObj()->GetDPI());
 		if(lf.lfWeight >= FW_BOLD) cf.dwEffects |= CFE_BOLD;
 		else cf.dwEffects &= ~CFE_BOLD;
 		if(lf.lfItalic) cf.dwEffects |= CFE_ITALIC;
@@ -1238,7 +1236,7 @@ err:
 			::GetObject(::GetStockObject(DEFAULT_GUI_FONT), sizeof(LOGFONT), &lf);
 			_tcsncpy(lf.lfFaceName, pStrFontName, LF_FACESIZE);
 			lf.lfCharSet = DEFAULT_CHARSET;
-			lf.lfHeight = -nSize;
+			lf.lfHeight = -GetManager()->GetDPIObj()->Scale(nSize);
 			if( bBold ) lf.lfWeight += FW_BOLD;
 			if( bUnderline ) lf.lfUnderline = TRUE;
 			if( bItalic ) lf.lfItalic = TRUE;
@@ -1441,6 +1439,16 @@ err:
 		LRESULT lResult;
 		TxSendMessage(EM_SETZOOM, 0, 0, &lResult);
 		return (BOOL)lResult == TRUE;
+	}
+
+	void CRichEditUI::UpdateDPI()
+	{
+		// Text services render twips using the DC DPI. Scale the view so existing runs and the caret follow the window.
+		int deviceDpi = ::GetDeviceCaps(GetManager()->GetPaintDC(), LOGPIXELSY);
+		if (deviceDpi > 0) {
+			LRESULT result = 0;
+			TxSendMessage(EM_SETZOOM, GetManager()->GetDPIObj()->GetDPI(), deviceDpi, &result);
+		}
 	}
 
 	WORD CRichEditUI::GetSelectionType() const
@@ -1779,6 +1787,7 @@ err:
 			m_pTwh->GetTextServices()->TxSendMessage(EM_SETLANGOPTIONS, 0, 0, &lResult);
 			m_pTwh->GetTextServices()->TxSendMessage(EM_SETEVENTMASK, 0, ENM_DROPFILES|ENM_LINK|ENM_CHANGE, &lResult);
 			m_pTwh->OnTxInPlaceActivate(NULL);
+			UpdateDPI();
 			m_pManager->AddMessageFilter(this);
 			m_pManager->SetTimer(this, DEFAULT_TIMERID, ::GetCaretBlinkTime());
 			if (!m_bEnabled) {

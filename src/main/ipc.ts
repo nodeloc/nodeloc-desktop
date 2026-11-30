@@ -152,9 +152,10 @@ export function registerIpc({
     themeSource: settings.get().themeSource
   }))
 
+  const supportsLoginItem = process.platform === 'win32' || process.platform === 'darwin'
   const preferences = (): AppPreferences => ({
     closeToTray: settings.get().closeToTray,
-    launchAtLogin: app.getLoginItemSettings({ args: [HIDDEN_START_ARG] }).openAtLogin,
+    launchAtLogin: supportsLoginItem && app.getLoginItemSettings({ args: [HIDDEN_START_ARG] }).openAtLogin,
     language: settings.get().language
   })
   handle(IpcChannel.appGetPreferences, preferences)
@@ -167,7 +168,7 @@ export function registerIpc({
       onLanguageChanged()
     }
     // Packaged builds only: a dev build would register the bare Electron binary.
-    if (typeof launchAtLogin === 'boolean' && isPackagedBuild) {
+    if (supportsLoginItem && typeof launchAtLogin === 'boolean' && isPackagedBuild) {
       app.setLoginItemSettings({ openAtLogin: launchAtLogin, args: [HIDDEN_START_ARG] })
     }
     const next=preferences()

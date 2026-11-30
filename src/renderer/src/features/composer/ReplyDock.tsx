@@ -12,6 +12,7 @@ import { DraftStatus } from './DraftStatus'
 import { useComposerErrorMessage } from './errors'
 import { appendBlock, quoteBlock } from './markdown-actions'
 import { MarkdownEditor } from './MarkdownEditor'
+import { pasteUploads } from './paste-uploads'
 import styles from './ReplyDock.module.css'
 import { POST_LIMITS, bodyLength, hasLegacyHiddenTags } from './use-post-limits'
 import { useSubmitReply } from './use-publish'
@@ -112,6 +113,7 @@ export function ReplyDock({ target, compactDone }: { target: ReplyTarget; compac
       <button type="button" aria-label={t('chat.composer.attach')} onClick={() => files.current?.click()}><Plus /></button>
       <input ref={files} type="file" hidden multiple onChange={e => { quickUploads.add(Array.from(e.target.files ?? [])); e.target.value = '' }} />
       <textarea ref={quickInput} autoFocus aria-label={t('reader.writeComment')} placeholder={t('reader.writeComment')} rows={1} value={raw}
+        onPaste={event => pasteUploads(event, quickUploads.add)}
         onChange={event => onChange(event.target.value)} onKeyDown={event => {
           if (event.key === 'Escape') { compactDone(); return }
           if (event.key === 'Enter' && !event.shiftKey && !event.nativeEvent.isComposing && event.keyCode !== 229) {

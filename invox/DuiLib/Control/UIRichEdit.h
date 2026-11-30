@@ -62,6 +62,7 @@ namespace DuiLib {
 		bool GetZoom(int& nNum, int& nDen) const;
 		bool SetZoom(int nNum, int nDen);
 		bool SetZoomOff();
+		void UpdateDPI();
 		bool GetAutoURLDetect() const;
 		bool SetAutoURLDetect(bool bAutoDetect = true);
 		DWORD GetEventMask() const;

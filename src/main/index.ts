@@ -58,6 +58,15 @@ function bootstrap(): void {
   }
   registerProtocolClient()
 
+  // Launch Services delivers protocol links on macOS before the app is ready.
+  app.on('open-url', (event, url) => {
+    const link = findDeepLink([url])
+    if (!link) return
+    event.preventDefault()
+    showMainWindow()
+    dispatchDeepLink(link)
+  })
+
   app.on('second-instance', (_event, argv) => {
     showMainWindow()
     const link = findDeepLink(argv)
@@ -165,6 +174,10 @@ function bootstrap(): void {
     mainWindow = createMainWindow(settings)
     tray = createTray(trayIcon, trayActions)
 
+    app.on('activate', () => {
+      if (mainWindow) showMainWindow()
+      else mainWindow = createMainWindow(settings)
+    })
 
     // Reopen the event stream when the system wakes.
     powerMonitor.on('resume', () => bus.reconnect())
@@ -188,12 +201,11 @@ function createMainWindow(settings: SettingsStore): BrowserWindow {
     icon: windowIcon,
     backgroundColor: colors.background,
     titleBarStyle: 'hidden',
-    titleBarOverlay: titleBarOverlay(colors),
+    titleBarOverlay: process.platform === 'darwin' ? true : titleBarOverlay(colors),
     webPreferences: appWebPreferences()
   })
-  // Explicitly set the runtime icon as well: development runs through
-  // electron.exe, whose embedded fallback is Electron's atom logo.
-  window.setIcon(windowIcon)
+  // The macOS Dock uses the app bundle icon.
+  if (process.platform !== 'darwin') window.setIcon(windowIcon)
 
   trackWindowState(window)
 
@@ -302,10 +314,10 @@ function createSecondaryWindow(route: string): BrowserWindow {
     icon: windowIcon,
     backgroundColor: colors.background,
     titleBarStyle: 'hidden',
-    titleBarOverlay: titleBarOverlay(colors),
+    titleBarOverlay: process.platform === 'darwin' ? true : titleBarOverlay(colors),
     webPreferences: appWebPreferences()
   })
-  window.setIcon(windowIcon)
+  if (process.platform !== 'darwin') window.setIcon(windowIcon)
 
   secondaryWindows.add(window)
   window.once('ready-to-show', () => window.show())

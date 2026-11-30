@@ -447,7 +447,7 @@ namespace DuiLib {
 		CDPI* GetDPIObj();
 		void ResetDPIAssets();
 		void RebuildFont(TFontInfo* pFontInfo);
-		void SetDPI(int iDPI);
+		void SetDPI(int iDPI, const RECT* suggestedBounds = NULL);
 		static void SetAllDPI(int iDPI);
 
 		bool MessageHandler(UINT uMsg, WPARAM wParam, LPARAM lParam, LRESULT& lRes);

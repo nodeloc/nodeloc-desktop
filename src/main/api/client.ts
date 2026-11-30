@@ -23,6 +23,8 @@ interface ApiUpload {
   height?: number
 }
 
+const platformNames: Record<string, string> = { win32: 'Windows', linux: 'Linux', darwin: 'macOS' }
+
 function isAppApiPath(path: string, method: string): boolean {
   return (method === 'GET' && /^\/apps\/[\w-]+\.json$/.test(path)) ||
     (method === 'PUT' && /^\/apps\/admin\/apps\/[1-9]\d*\/domains\.json$/.test(path))
@@ -86,7 +88,7 @@ export class NodeLocClient {
 
   private headers(token?: string): Record<string, string> {
     return {
-      'User-Agent': `NodeLoc Desktop/${app.getVersion()} (Windows)`,
+      'User-Agent': `NodeLoc Desktop/${app.getVersion()} (${platformNames[process.platform] ?? process.platform})`,
       'Accept-Language': this.options.getLanguage?.() ?? 'zh-CN',
       'X-Time-Zone': Intl.DateTimeFormat().resolvedOptions().timeZone,
       Accept: 'application/json',

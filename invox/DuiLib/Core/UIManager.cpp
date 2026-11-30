@@ -2186,23 +2186,28 @@ namespace DuiLib {
 		return m_pDPI;
 	}
 
-	void DuiLib::CPaintManagerUI::SetDPI(int iDPI)
+	void DuiLib::CPaintManagerUI::SetDPI(int iDPI, const RECT* suggestedBounds)
 	{
-		int scale1 = GetDPIObj()->GetScale();
+		if (iDPI <= 0) return;
+		UINT oldScale = GetDPIObj()->GetScale();
 		GetDPIObj()->SetScale(iDPI);
-		int scale2 = GetDPIObj()->GetScale();
-		ResetDPIAssets();
-		RECT rcWnd = {0};
-		::GetWindowRect(GetPaintWindow(), &rcWnd);
-		RECT*  prcNewWindow = &rcWnd;
-		if (!::IsZoomed(GetPaintWindow())) {
-			RECT rc = rcWnd;
-			rc.right = rcWnd.left + (rcWnd.right - rcWnd.left) * scale2 / scale1;
-			rc.bottom = rcWnd.top + (rcWnd.bottom - rcWnd.top) * scale2 / scale1;
-			prcNewWindow = &rc;
+		UINT newScale = GetDPIObj()->GetScale();
+		if (!GetPaintWindow()) return;
+		if (oldScale != newScale && GetRoot()) ResetDPIAssets();
+
+		RECT bounds;
+		if (suggestedBounds) {
+			bounds = *suggestedBounds;
+		} else {
+			::GetWindowRect(GetPaintWindow(), &bounds);
+			if (!::IsZoomed(GetPaintWindow())) {
+				bounds.right = bounds.left + MulDiv(bounds.right - bounds.left, newScale, oldScale);
+				bounds.bottom = bounds.top + MulDiv(bounds.bottom - bounds.top, newScale, oldScale);
+			}
 		}
-		SetWindowPos(GetPaintWindow(), NULL, prcNewWindow->left, prcNewWindow->top, prcNewWindow->right - prcNewWindow->left, prcNewWindow->bottom - prcNewWindow->top, SWP_NOZORDER | SWP_NOACTIVATE);
-		if (GetRoot() != NULL) GetRoot()->NeedUpdate();
+		::SetWindowPos(GetPaintWindow(), NULL, bounds.left, bounds.top, bounds.right - bounds.left,
+			bounds.bottom - bounds.top, SWP_NOZORDER | SWP_NOACTIVATE);
+		if (GetRoot()) GetRoot()->NeedUpdate();
 		::PostMessage(GetPaintWindow(), UIMSG_SET_DPI, 0, 0);
 	}
 
@@ -2217,26 +2222,24 @@ namespace DuiLib {
 	void DuiLib::CPaintManagerUI::ResetDPIAssets()
 	{
 		RemoveAllDrawInfos();
-		RemoveAllImages();;
+		RemoveAllImages();
 
 		for (int it = 0; it < m_ResInfo.m_CustomFonts.GetSize(); it++) {
 			TFontInfo* pFontInfo = static_cast<TFontInfo*>(m_ResInfo.m_CustomFonts.Find(m_ResInfo.m_CustomFonts[it]));
 			RebuildFont(pFontInfo);
 		}
-		RebuildFont(&m_ResInfo.m_DefaultFontInfo);
+		if (!m_ResInfo.m_DefaultFontInfo.sFontName.IsEmpty()) RebuildFont(&m_ResInfo.m_DefaultFontInfo);
 
-		for (int it = 0; it < m_SharedResInfo.m_CustomFonts.GetSize(); it++) {
-			TFontInfo* pFontInfo = static_cast<TFontInfo*>(m_SharedResInfo.m_CustomFonts.Find(m_SharedResInfo.m_CustomFonts[it]));
-			RebuildFont(pFontInfo);
-		}
-		RebuildFont(&m_SharedResInfo.m_DefaultFontInfo);
-
-		CStdPtrArray *richEditList = FindSubControlsByClass(GetRoot(), _T("RichEditUI"));
-		for (int i = 0; i < richEditList->GetSize(); i++)
-		{
-			CRichEditUI* pT = static_cast<CRichEditUI*>((*richEditList)[i]);
-			pT->SetFont(pT->GetFont());
-
+		if (!GetRoot()) return;
+		CStdPtrArray* controls = FindSubControlsByClass(GetRoot(), _T("*"));
+		for (int i = 0; i < controls->GetSize(); ++i) {
+			auto control = static_cast<CControlUI*>((*controls)[i]);
+			auto label = static_cast<CLabelUI*>(control->GetInterface(DUI_CTR_LABEL));
+			if (label) label->SetFont(label->GetFont());
+			auto edit = static_cast<CEditUI*>(control->GetInterface(DUI_CTR_EDIT));
+			if (edit && edit->GetHWND()) SetWindowFont(edit->GetHWND(), GetFont(edit->GetFont()), TRUE);
+			auto richEdit = static_cast<CRichEditUI*>(control->GetInterface(DUI_CTR_RICHEDIT));
+			if (richEdit) richEdit->UpdateDPI();
 		}
 	}
 
@@ -2249,7 +2252,8 @@ namespace DuiLib {
 		lf.lfCharSet = DEFAULT_CHARSET;
 		lf.lfHeight = -GetDPIObj()->Scale(pFontInfo->iSize);
 		lf.lfQuality = CLEARTYPE_QUALITY;
-		if (pFontInfo->bBold) lf.lfWeight += FW_BOLD;
+		if (pFontInfo->bBold) lf.lfWeight = FW_BOLD;
+		if (pFontInfo->bStrikeout) lf.lfStrikeOut = TRUE;
 		if (pFontInfo->bUnderline) lf.lfUnderline = TRUE;
 		if (pFontInfo->bItalic) lf.lfItalic = TRUE;
 		HFONT hFont = ::CreateFontIndirect(&lf);
@@ -2798,8 +2802,9 @@ namespace DuiLib {
 			_tcsncpy(lf.lfFaceName, szFaceName, LF_FACESIZE);
 		}
 		lf.lfCharSet = DEFAULT_CHARSET;
-		lf.lfHeight = -GetDPIObj()->Scale(nSize);;
-		if( bBold ) lf.lfWeight += FW_BOLD;
+		lf.lfHeight = -GetDPIObj()->Scale(nSize);
+		lf.lfQuality = CLEARTYPE_QUALITY;
+		if( bBold ) lf.lfWeight = FW_BOLD;
 		if( bUnderline ) lf.lfUnderline = TRUE;
 		if( bItalic ) lf.lfItalic = TRUE;
 		if( bStrikeout ) lf.lfStrikeOut = TRUE;
@@ -2862,6 +2867,7 @@ namespace DuiLib {
 		}
 		lf.lfCharSet = DEFAULT_CHARSET;
 		lf.lfHeight = -GetDPIObj()->Scale(nSize);
+		lf.lfQuality = CLEARTYPE_QUALITY;
 		if( bBold ) lf.lfWeight = FW_BOLD;
 		if( bUnderline ) lf.lfUnderline = TRUE;
 		if( bItalic ) lf.lfItalic = TRUE;
@@ -3538,6 +3544,7 @@ namespace DuiLib {
 						continue;
 					}
 					data->hBitmap = pNewData->hBitmap;
+					data->pImage = pNewData->pImage;
 					data->pBits = pNewData->pBits;
 					data->nX = pNewData->nX;
 					data->nY = pNewData->nY;

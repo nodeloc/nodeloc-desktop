@@ -253,7 +253,7 @@ export class NotificationService extends EventEmitter<{ counts: [NotificationCou
   refreshBadges(): void {
     const total = this.options.settings.get().notifications.unreadBadge ? (this.counts?.allUnread ?? 0) : 0
     const window = this.options.getWindow()
-    if (window && !window.isDestroyed())
+    if (process.platform === 'win32' && window && !window.isDestroyed())
       window.setOverlayIcon(total > 0 ? unreadBadge(total) : null, total > 0 ? strings.unreadOverlay(total) : '')
     const tray = this.options.getTray()
     tray?.setToolTip(total > 0 ? strings.trayUnread(total) : strings.appName)

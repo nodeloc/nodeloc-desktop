@@ -1,6 +1,6 @@
 <?xml version="1.0"?>
 <Window size="420,520" caption="0,0,0,44" sizebox="6,6,6,6" roundcorner="12,12">
-	<Font id="0" name="微软雅黑" size="12" />
+	<Font id="0" name="微软雅黑" size="12" default="true" />
 	<Font id="1" name="微软雅黑" size="14" />
 	<Font id="2" name="微软雅黑" size="16" />
 	<Font id="3" name="微软雅黑" size="18" />
@@ -66,9 +66,9 @@
 				<!--	自定义选项	-->
 				<VerticalLayout childalign="center" childvalign="vcenter">
 					<!--	自定义路径区域	-->
-					<HorizontalLayout height="26" childvalign="vcenter">
-						<Label text="install_path" width="60" resourcetext="true" style="text_secondary" font="0" autocalcwidth="true" />
-						<Edit name="path_edit" width="200" />
+					<HorizontalLayout height="38" childvalign="vcenter">
+						<Label text="install_path" resourcetext="true" style="text_secondary" font="0" autocalcwidth="true" padding="0,0,6,0" />
+						<Edit name="path_edit" />
 						<Button name="browse_btn" padding="10,0,10,0" width="16" height="16" font="0" normalimage="images\folder.png" hotimage="images\folder_hot.png" pushedimage="images\folder_hot.png" borderround="3,3" cursor="hand" />
 					</HorizontalLayout>
 					<Control height="20" />
